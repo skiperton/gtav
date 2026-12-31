@@ -41,17 +41,19 @@ public class GtaLikeGame implements ApplicationListener {
     public final Array<Npc> npcs = new Array<>();
     public final Array<Vector3> pickups = new Array<>();
     public final Array<ModelInstance> pickupInstances = new Array<>();
-    // прямоугольники домов: cx, cz, halfWidth, halfDepth, height
+    // дома: cx, cz, halfWidth, halfDepth, height
     public final Array<float[]> buildingRects = new Array<>();
+    // зебры: x, z, axis (0 — через вертикальную дорогу, 1 — через горизонтальную)
+    public final Array<float[]> zebras = new Array<>();
 
     private ModelBatch modelBatch;
     private Environment environment;
     private PerspectiveCamera cam;
 
-    private Model worldModel, windowsModel;
+    private Model worldModel, windowsModel, markingModel;
     private Model[] carModels;
     private Model[] humanoidModels;
-    private Model policeModel, pickupModel;
+    private Model policeModel, truckModel, motoModel, scooterModel, sigModel, pickupModel;
     public final Player player = new Player();
 
     public boolean driving;
@@ -64,6 +66,7 @@ public class GtaLikeGame implements ApplicationListener {
     private int money;
     public int wanted;
     private float wantedTimer;
+    private float blinkT; // общий таймер мигания поворотников
     private String message = "Подойди к машине и нажми E или EXIT";
     private float messageTimer = 6;
 
@@ -90,16 +93,20 @@ public class GtaLikeGame implements ApplicationListener {
 
         buildWorld();
 
-        // разные машины: седан, хэтчбек, фургон, спорткар, внедорожник, такси
+        // легковые: седан, хэтчбек, фургон, спорткар, внедорожник, такси
         carModels = new Model[]{
-                carModel(new Color(0.85f, 0.15f, 0.12f, 1), 2.2f, 1.2f, 4.6f, false), // красный седан
-                carModel(new Color(0.12f, 0.5f, 0.9f, 1), 2.0f, 1.35f, 4.0f, false),  // синий хэтчбек
-                carModel(new Color(0.95f, 0.95f, 0.95f, 1), 2.3f, 1.7f, 5.2f, false), // белый фургон
-                carModel(new Color(0.13f, 0.13f, 0.16f, 1), 2.1f, 1.0f, 4.4f, false), // чёрный спорткар
-                carModel(new Color(0.3f, 0.62f, 0.3f, 1), 2.3f, 1.7f, 5.0f, false),   // зелёный внедорожник
-                carModel(new Color(0.95f, 0.8f, 0.1f, 1), 2.2f, 1.25f, 4.5f, false)   // жёлтое такси
+                carModel(new Color(0.85f, 0.15f, 0.12f, 1), 2.2f, 1.2f, 4.6f, false),
+                carModel(new Color(0.12f, 0.5f, 0.9f, 1), 2.0f, 1.35f, 4.0f, false),
+                carModel(new Color(0.95f, 0.95f, 0.95f, 1), 2.3f, 1.7f, 5.2f, false),
+                carModel(new Color(0.13f, 0.13f, 0.16f, 1), 2.1f, 1.0f, 4.4f, false),
+                carModel(new Color(0.3f, 0.62f, 0.3f, 1), 2.3f, 1.7f, 5.0f, false),
+                carModel(new Color(0.95f, 0.8f, 0.1f, 1), 2.2f, 1.25f, 4.5f, false)
         };
         policeModel = carModel(new Color(0.12f, 0.12f, 0.6f, 1), 2.2f, 1.2f, 4.6f, true);
+        truckModel = buildTruck();
+        motoModel = buildMoto(new Color(0.8f, 0.15f, 0.15f, 1), false);
+        scooterModel = buildMoto(new Color(0.2f, 0.75f, 0.9f, 1), true);
+        sigModel = box(new Color(1f, 0.55f, 0.05f, 1), 0.26f, 0.14f, 0.14f);
 
         // варианты пешеходов: разные рубашки и брюки
         humanoidModels = new Model[8];
@@ -132,6 +139,10 @@ public class GtaLikeGame implements ApplicationListener {
 
     private float spawnX() {
         return (4 - GRID / 2) * CELL + CELL / 2f;
+    }
+
+    public static float cellCenter(int i) {
+        return (i - GRID / 2) * CELL + CELL / 2f;
     }
 
     private Model box(Color c, float w, float h, float d) {
@@ -181,11 +192,11 @@ public class GtaLikeGame implements ApplicationListener {
         return mb.end();
     }
 
-    // машина: кузов, кабина, колёса, фары и стоп-сигналы; у полиции — мигалки
+    // легковая машина: кузов, кабина, колёса, фары, стопы; у полиции — мигалки
     private Model carModel(Color body, float w, float h, float d, boolean police) {
         ModelBuilder mb = new ModelBuilder();
         mb.begin();
-        float y0 = 0.55f; // кузов стоит на колёсах, не тонет в асфальте
+        float y0 = 0.55f;
 
         mb.node().translation.set(0, y0 + h / 2, 0);
         mb.part("body", GL20.GL_TRIANGLES, ATTR, mat(body)).box(w, h, d);
@@ -224,6 +235,83 @@ public class GtaLikeGame implements ApplicationListener {
         return mb.end();
     }
 
+    // грузовик: кабина со стеклом, высокий кузов, шесть колёс
+    private Model buildTruck() {
+        ModelBuilder mb = new ModelBuilder();
+        mb.begin();
+        float w = 2.6f, len = 8.5f;
+
+        mb.node().translation.set(0, 1.6f, len / 2 - 1.4f);
+        mb.part("cab", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.15f, 0.35f, 0.65f, 1)))
+                .box(w, 2.2f, 2.6f);
+
+        mb.node().translation.set(0, 2.2f, len / 2 - 0.2f);
+        mb.part("glass", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.15f, 0.2f, 0.28f, 1)))
+                .box(w - 0.5f, 1.0f, 0.2f);
+
+        mb.node().translation.set(0, 1.9f, -1.2f);
+        mb.part("cargo", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.85f, 0.85f, 0.88f, 1)))
+                .box(w, 2.6f, 5.6f);
+
+        Color wheel = new Color(0.07f, 0.07f, 0.07f, 1);
+        float wx = w / 2 - 0.15f;
+        float[] wz = {len / 2 - 1.3f, -len / 2 + 1.0f, -len / 2 + 2.4f};
+        for (float z : wz) {
+            for (int s = -1; s <= 1; s += 2) {
+                mb.node().translation.set(s * wx, 0.55f, z);
+                mb.part("wheel", GL20.GL_TRIANGLES, ATTR, mat(wheel)).box(0.4f, 1.1f, 1.1f);
+            }
+        }
+
+        Color headlight = new Color(1f, 0.95f, 0.75f, 1);
+        Color taillight = new Color(0.9f, 0.1f, 0.1f, 1);
+        for (int s = -1; s <= 1; s += 2) {
+            mb.node().translation.set(s * (w / 2 - 0.5f), 1.2f, len / 2 + 0.05f);
+            mb.part("hl", GL20.GL_TRIANGLES, ATTR, mat(headlight)).box(0.4f, 0.25f, 0.12f);
+            mb.node().translation.set(s * (w / 2 - 0.5f), 1.2f, -len / 2 - 0.05f);
+            mb.part("tl", GL20.GL_TRIANGLES, ATTR, mat(taillight)).box(0.4f, 0.25f, 0.12f);
+        }
+        return mb.end();
+    }
+
+    // мотоцикл или самокат: колёса, руль, сиденье, всадник, фара
+    private Model buildMoto(Color c, boolean scooter) {
+        ModelBuilder mb = new ModelBuilder();
+        mb.begin();
+        float len = scooter ? 1.8f : 2.3f;
+
+        mb.node().translation.set(0, scooter ? 0.55f : 0.7f, 0);
+        mb.part("body", GL20.GL_TRIANGLES, ATTR, mat(c))
+                .box(0.4f, scooter ? 0.5f : 0.55f, len * 0.7f);
+
+        mb.node().translation.set(0, scooter ? 0.85f : 0.95f, -0.3f);
+        mb.part("seat", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.12f, 0.12f, 0.12f, 1)))
+                .box(0.36f, 0.16f, scooter ? 0.5f : 0.8f);
+
+        mb.node().translation.set(0, scooter ? 1.0f : 1.05f, len * 0.32f);
+        mb.part("bar", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.25f, 0.25f, 0.28f, 1)))
+                .box(0.65f, 0.08f, 0.1f);
+
+        Color wheel = new Color(0.07f, 0.07f, 0.07f, 1);
+        float wr = scooter ? 0.28f : 0.34f;
+        for (int s = -1; s <= 1; s += 2) {
+            mb.node().translation.set(0, wr, s * (len / 2 - 0.15f));
+            mb.part("wheel", GL20.GL_TRIANGLES, ATTR, mat(wheel)).box(0.16f, wr * 2, wr * 2);
+        }
+
+        mb.node().translation.set(0, scooter ? 1.35f : 1.5f, -0.25f);
+        mb.part("rider", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.85f, 0.65f, 0.5f, 1)))
+                .box(0.4f, 0.6f, 0.25f);
+        mb.node().translation.set(0, scooter ? 1.8f : 1.95f, -0.25f);
+        mb.part("riderHead", GL20.GL_TRIANGLES, ATTR, mat(new Color(0.2f, 0.55f, 0.9f, 1)))
+                .box(0.26f, 0.28f, 0.26f);
+
+        mb.node().translation.set(0, scooter ? 0.8f : 0.9f, len / 2 - 0.05f);
+        mb.part("hl", GL20.GL_TRIANGLES, ATTR, mat(new Color(1f, 0.95f, 0.75f, 1)))
+                .box(0.2f, 0.12f, 0.1f);
+        return mb.end();
+    }
+
     private void buildWorld() {
         ModelBuilder mb = new ModelBuilder();
         mb.begin();
@@ -242,43 +330,73 @@ public class GtaLikeGame implements ApplicationListener {
         ids.add("ground");
         positions.add(new Vector3(0, -0.5f, 0));
 
-        int li = 0;
-        // разметка: жёлтая осевая + белые краевые вдоль каждой дороги
-        for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
-            float x = (gx - GRID / 2) * CELL + CELL / 2f;
-            mb.node().id = "cl" + li;
-            mb.part("clP" + li, GL20.GL_TRIANGLES, ATTR, mat(lineYellow)).box(0.4f, 0.06f, WORLD);
-            ids.add("cl" + li);
-            positions.add(new Vector3(x, 0.03f, 0));
-            for (int s = -1; s <= 1; s += 2) {
-                mb.node().id = "el" + li + s;
-                mb.part("elP" + li + s, GL20.GL_TRIANGLES, ATTR, mat(lineWhite)).box(0.3f, 0.05f, WORLD);
-                ids.add("el" + li + s);
-                positions.add(new Vector3(x + s * 12.5f, 0.03f, 0));
+        // зебры у перекрёстков: данные для пешеходов и для отрисовки
+        zebras.clear();
+        for (int ix = 0; ix < GRID; ix += ROAD_STEP) {
+            for (int iz = 0; iz < GRID; iz += ROAD_STEP) {
+                if (iz + 1 < GRID) zebras.add(new float[]{cellCenter(ix), cellCenter(iz + 1), 0});
+                if (iz >= ROAD_STEP) zebras.add(new float[]{cellCenter(ix), cellCenter(iz - 1), 0});
+                if (ix + 1 < GRID) zebras.add(new float[]{cellCenter(ix + 1), cellCenter(iz), 1});
+                if (ix >= ROAD_STEP) zebras.add(new float[]{cellCenter(ix - 1), cellCenter(iz), 1});
             }
-            li++;
+        }
+
+        // разметка сегментами между перекрёстками: на перекрёстках линий нет.
+        // Вся разметка — две модели (жёлтая и белая), по одному draw call на цвет
+        ModelBuilder mk = new ModelBuilder();
+        mk.begin();
+        MeshPartBuilder yb = mk.part("markY", GL20.GL_TRIANGLES, ATTR, mat(lineYellow));
+        MeshPartBuilder markW = mk.part("markW", GL20.GL_TRIANGLES, ATTR, mat(lineWhite));
+
+        for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
+            float rx = cellCenter(gx);
+            for (int gz = 0; gz < GRID; gz++) {
+                if (gz % ROAD_STEP == 0) continue; // перекрёсток — без разметки
+                float cz2 = cellCenter(gz);
+                yb.setVertexTransform(new Matrix4().translate(rx, 0.03f, cz2));
+                yb.box(0.4f, 0.06f, CELL);
+                for (int s = -1; s <= 1; s += 2) {
+                    markW.setVertexTransform(new Matrix4().translate(rx + s * 12.5f, 0.035f, cz2));
+                    markW.box(0.3f, 0.05f, CELL);
+                }
+            }
         }
         for (int gz = 0; gz < GRID; gz += ROAD_STEP) {
-            float z = (gz - GRID / 2) * CELL + CELL / 2f;
-            mb.node().id = "clH" + li;
-            mb.part("clHP" + li, GL20.GL_TRIANGLES, ATTR, mat(lineYellow)).box(WORLD, 0.06f, 0.4f);
-            ids.add("clH" + li);
-            positions.add(new Vector3(0, 0.03f, z));
-            for (int s = -1; s <= 1; s += 2) {
-                mb.node().id = "elH" + li + s;
-                mb.part("elHP" + li + s, GL20.GL_TRIANGLES, ATTR, mat(lineWhite)).box(WORLD, 0.05f, 0.3f);
-                ids.add("elH" + li + s);
-                positions.add(new Vector3(0, 0.03f, z + s * 12.5f));
+            float rz = cellCenter(gz);
+            for (int gx = 0; gx < GRID; gx++) {
+                if (gx % ROAD_STEP == 0) continue;
+                float cx2 = cellCenter(gx);
+                yb.setVertexTransform(new Matrix4().translate(cx2, 0.03f, rz));
+                yb.box(CELL, 0.06f, 0.4f);
+                for (int s = -1; s <= 1; s += 2) {
+                    markW.setVertexTransform(new Matrix4().translate(cx2, 0.035f, rz + s * 12.5f));
+                    markW.box(CELL, 0.05f, 0.3f);
+                }
             }
-            li++;
         }
+        // зебры: белые полосы поперёк проезжей части
+        for (float[] z : zebras) {
+            if (z[2] == 0) {
+                for (float x = z[0] - 10; x <= z[0] + 10.01f; x += 2f) {
+                    markW.setVertexTransform(new Matrix4().translate(x, 0.035f, z[1]));
+                    markW.box(0.8f, 0.05f, 2.6f);
+                }
+            } else {
+                for (float zo = z[1] - 10; zo <= z[1] + 10.01f; zo += 2f) {
+                    markW.setVertexTransform(new Matrix4().translate(z[0], 0.035f, zo));
+                    markW.box(2.6f, 0.05f, 0.8f);
+                }
+            }
+        }
+        markingModel = mk.end();
+        statics.add(new ModelInstance(markingModel));
 
         int n = 0;
         for (int gx = 0; gx < GRID; gx++) {
             for (int gz = 0; gz < GRID; gz++) {
                 if (gx % ROAD_STEP == 0 || gz % ROAD_STEP == 0) continue;
-                float x = (gx - GRID / 2) * CELL + CELL / 2f;
-                float z = (gz - GRID / 2) * CELL + CELL / 2f;
+                float x = cellCenter(gx);
+                float z = cellCenter(gz);
 
                 mb.node().id = "sw" + n;
                 mb.part("swP" + n, GL20.GL_TRIANGLES, ATTR,
@@ -344,6 +462,15 @@ public class GtaLikeGame implements ApplicationListener {
         statics.add(new ModelInstance(windowsModel));
     }
 
+    private Vector3 randomRoadPoint() {
+        for (int tries = 0; tries < 50; tries++) {
+            int gx = MathUtils.random(GRID - 1), gz = MathUtils.random(GRID - 1);
+            if (gx % ROAD_STEP != 0 && gz % ROAD_STEP != 0) continue;
+            return new Vector3(cellCenter(gx) + MathUtils.random(-8, 8), 0,
+                    cellCenter(gz) + MathUtils.random(-8, 8));
+        }
+        return new Vector3(0, 0, 0);
+    }
     // столкновение с домами: точка + радиус против прямоугольников домов
     public boolean collides(float x, float z, float r) {
         if (Math.abs(x) > WORLD / 2 - 2 || Math.abs(z) > WORLD / 2 - 2) return true;
@@ -360,300 +487,24 @@ public class GtaLikeGame implements ApplicationListener {
         p.z = MathUtils.clamp(p.z, -half, half);
     }
 
-    private Vector3 randomRoadPoint() {
-        for (int tries = 0; tries < 50; tries++) {
-            int gx = MathUtils.random(GRID - 1), gz = MathUtils.random(GRID - 1);
-            if (gx % ROAD_STEP != 0 && gz % ROAD_STEP != 0) continue;
-            float x = (gx - GRID / 2) * CELL + CELL / 2f;
-            float z = (gz - GRID / 2) * CELL + CELL / 2f;
-            return new Vector3(x + MathUtils.random(-8, 8), 0, z + MathUtils.random(-8, 8));
-        }
-        return new Vector3(0, 0, 0);
-    }
-
+    // спавн случайной машины: легковая, грузовик, мотоцикл или самокат
     private void spawnCar(boolean police) {
-        Model m = police ? policeModel : carModels[MathUtils.random(carModels.length - 1)];
-        Car c = new Car(new ModelInstance(m), police);
-        c.pos.set(randomRoadPoint());
-        c.heading = MathUtils.random(0, MathUtils.PI2);
-        c.sync();
-        cars.add(c);
-    }
-
-    private void spawnNpc() {
-        Npc n = new Npc(new ModelInstance(humanoidModels[MathUtils.random(humanoidModels.length - 1)]));
-        n.pos.set(randomRoadPoint());
-        npcs.add(n);
-    }
-
-    private void spawnPickup() {
-        Vector3 p = randomRoadPoint();
-        pickups.add(p);
-        pickupInstances.add(new ModelInstance(pickupModel));
-    }
-
-    private void handleInput() {
-        turn = 0; move = 0;
-        if (Gdx.input.isKeyPressed(Input.Keys.A)) turn += 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.D)) turn -= 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.W)) move += 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.S)) move -= 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.E) && !eHeld) toggleCar();
-        eHeld = Gdx.input.isKeyPressed(Input.Keys.E);
-
-        float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
-        boolean anyExit = false;
-
-        for (int i = 0; i < 5; i++) {
-            if (!Gdx.input.isTouched(i)) continue;
-            float x = Gdx.input.getX(i), y = Gdx.input.getY(i);
-
-            if (exitBtn.contains(x, y)) {
-                if (!exitHeld) toggleCar();
-                exitHeld = true;
-                anyExit = true;
-                continue;
-            }
-            if (x < w * 0.55f) {
-                if (joyPointer == -1) {
-                    joyPointer = i;
-                    joyCenter.set(x, y);
-                    joyVec.set(0, 0);
-                }
-                if (joyPointer == i) {
-                    joyVec.set(x - joyCenter.x, -(y - joyCenter.y));
-                    float len = joyVec.len();
-                    if (len > JOY_R) joyVec.scl(JOY_R / len);
-                    turn = MathUtils.clamp(-joyVec.x / JOY_R, -1, 1);
-                    move = MathUtils.clamp(joyVec.y / JOY_R, -1, 1);
-                }
-            }
-        }
-        if (!anyExit) exitHeld = false;
-        if (joyPointer != -1 && !Gdx.input.isTouched(joyPointer)) {
-            joyPointer = -1;
-            joyVec.set(0, 0);
-        }
-    }
-
-    public void toggleCar() {
-        if (driving) {
-            currentCar.occupied = false;
-            tmp.set(-MathUtils.cos(currentCar.heading), 0, MathUtils.sin(currentCar.heading)).scl(2.5f);
-            player.pos.set(currentCar.pos).add(tmp);
-            if (collides(player.pos.x, player.pos.z, 0.6f)) player.pos.set(currentCar.pos);
-            player.pos.y = 0;
-            driving = false;
-            currentCar = null;
-            say("Ты вышел из машины");
+        Car c;
+        if (police) {
+            c = new Car(new ModelInstance(policeModel), true);
+            c.w = 2.2f;
+            c.len = 4.6f;
         } else {
-            Car best = null;
-            float bd = 6;
-            for (Car c : cars) {
-                if (c.police || c.occupied) continue;
-                float d = c.pos.dst(player.pos);
-                if (d < bd) { bd = d; best = c; }
-            }
-            if (best != null) {
-                best.occupied = true;
-                currentCar = best;
-                driving = true;
-                say("Едем! Джойстик — газ и руль, назад — тормоз");
-            } else {
-                say("Рядом нет машины");
-            }
-        }
-    }
-
-    public void hitPedestrian() {
-        money = Math.max(0, money - 50);
-        wanted = Math.min(3, wanted + 1);
-        wantedTimer = 15;
-        say("Полиция в розыске!");
-    }
-
-    public void busted() {
-        say("ПОЙМАЛИ! Розыск сброшен");
-        wanted = 0;
-        money = Math.max(0, money - 200);
-        if (driving) { driving = false; currentCar.occupied = false; currentCar = null; }
-        player.pos.set(spawnX(), 0, spawnX());
-        for (Car c : cars) c.speed = 0;
-    }
-
-    private void say(String s) {
-        message = s;
-        messageTimer = 3;
-    }
-
-    private void update(float dt) {
-        if (driving) {
-            currentCar.drive(dt, turn, move, this);
-            player.pos.set(currentCar.pos);
-        } else {
-            player.walk(dt, turn, move, this);
-        }
-
-        for (Car c : cars) c.update(dt, this);
-
-        // машины не проезжают друг сквозь друга: разводим и гасим скорость
-        for (int i = 0; i < cars.size; i++) {
-            Car a = cars.get(i);
-            for (int j = i + 1; j < cars.size; j++) {
-                Car b = cars.get(j);
-                float dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-                float d2 = dx * dx + dz * dz;
-                if (d2 < 3.2f * 3.2f && d2 > 0.0001f) {
-                    float dist = (float) Math.sqrt(d2);
-                    float push = (3.2f - dist) * 0.5f;
-                    float nx = dx / dist, nz = dz / dist;
-                    a.pos.x -= nx * push; a.pos.z -= nz * push;
-                    b.pos.x += nx * push; b.pos.z += nz * push;
-                    a.speed *= -0.3f;
-                    b.speed *= -0.3f;
-                    a.sync();
-                    b.sync();
+            int r = MathUtils.random(9);
+            if (r < 6) {                       // легковые
+                Model m = carModels[r];
+                c = new Car(new ModelInstance(m), false);
+                switch (r) {
+                    case 1: c.w = 2.0f; c.len = 4.0f; break;
+                    case 2: c.w = 2.3f; c.len = 5.2f; break;
+                    case 3: c.w = 2.1f; c.len = 4.4f; break;
+                    case 4: c.w = 2.3f; c.len = 5.0f; break;
+                    default: c.w = 2.2f; c.len = 4.6f;
                 }
-            }
-        }
-
-        for (Npc n : npcs) n.update(dt, this);
-
-        spin += dt * 120;
-        for (int i = 0; i < pickups.size; i++) {
-            Vector3 p = pickups.get(i);
-            if (p.dst2(player.pos) < 9) {
-                money += 100;
-                say("+100$");
-                p.set(randomRoadPoint());
-            }
-            pickupInstances.get(i).transform.setTranslation(p).rotate(Vector3.Y, spin);
-        }
-
-        wantedTimer -= dt;
-        if (wantedTimer <= 0 && wanted > 0) { wanted--; wantedTimer = 12; }
-        int policeCount = 0;
-        for (Car c : cars) if (c.police) policeCount++;
-        while (policeCount < wanted) { spawnCar(true); policeCount++; }
-        for (int i = cars.size - 1; i >= 0; i--) {
-            Car c = cars.get(i);
-            if (c.police && wanted == 0) cars.removeIndex(i);
-        }
-
-        float h = driving ? currentCar.heading : player.heading;
-        Vector3 target = driving ? currentCar.pos : player.pos;
-        float dist = driving ? 9f : 5f, height = driving ? 4.5f : 3f;
-        tmp.set(target.x - MathUtils.sin(h) * dist, height, target.z - MathUtils.cos(h) * dist);
-        cam.position.lerp(tmp, Math.min(1, dt * 6));
-        cam.lookAt(target.x, 1.5f, target.z);
-        cam.up.set(0, 1, 0);
-        cam.update();
-    }
-
-    @Override
-    public void render() {
-        float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
-        handleInput();
-        update(dt);
-
-        Gdx.gl.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-        Gdx.gl.glClearColor(0.5f, 0.7f, 0.95f, 1);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-
-        modelBatch.begin(cam);
-        modelBatch.render(statics, environment);
-        modelBatch.render(player.instance, environment);
-        for (Car c : cars) modelBatch.render(c.instance, environment);
-        for (Npc n : npcs) if (n.alive) modelBatch.render(n.instance, environment);
-        for (ModelInstance m : pickupInstances) modelBatch.render(m, environment);
-        modelBatch.end();
-
-        drawHud();
-    }
-
-    private void drawHud() {
-        float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-
-        if (joyPointer != -1) {
-            shapes.setColor(1, 1, 1, 0.25f);
-            shapes.circle(joyCenter.x, h - joyCenter.y, JOY_R);
-            shapes.setColor(1, 1, 1, 0.6f);
-            shapes.circle(joyCenter.x + joyVec.x, h - joyCenter.y + joyVec.y, 45);
-        }
-
-        shapes.setColor(driving ? 0.9f : 0.4f, driving ? 0.3f : 0.7f, 0.3f, 0.6f);
-        shapes.rect(exitBtn.x, h - exitBtn.y - exitBtn.height, exitBtn.width, exitBtn.height);
-
-        int size = 200;
-        float mx = w - size - 30, my = 30;
-        shapes.setColor(0, 0, 0, 0.45f);
-        shapes.rect(mx, my, size, size);
-        // дома на миникарте
-        shapes.setColor(0.35f, 0.35f, 0.42f, 0.9f);
-        for (int i = 0; i < buildingRects.size; i++) {
-            float[] b = buildingRects.get(i);
-            float u1 = (b[0] - b[2] + WORLD / 2) / WORLD;
-            float u2 = (b[0] + b[2] + WORLD / 2) / WORLD;
-            float v1 = (b[1] - b[3] + WORLD / 2) / WORLD;
-            float v2 = (b[1] + b[3] + WORLD / 2) / WORLD;
-            shapes.rect(mx + u1 * size, my + (1 - v2) * size, (u2 - u1) * size, (v2 - v1) * size);
-        }
-        shapes.setColor(1, 1, 0.2f, 0.9f);
-        dot(player.pos, mx, my, size, 4);
-        shapes.setColor(0.5f, 0.5f, 0.5f, 0.9f);
-        for (Car c : cars) if (!c.police) dot(c.pos, mx, my, size, 2.5f);
-        shapes.setColor(1, 0.2f, 0.2f, 0.9f);
-        for (Car c : cars) if (c.police) dot(c.pos, mx, my, size, 3);
-        shapes.setColor(1, 1, 1, 0.9f);
-        for (Npc n : npcs) if (n.alive) dot(n.pos, mx, my, size, 2);
-        shapes.setColor(0.2f, 1, 0.3f, 1);
-        for (Vector3 p : pickups) dot(p, mx, my, size, 3);
-        shapes.end();
-
-        hudBatch.begin();
-        font.draw(hudBatch, "$ " + money, 35, h - 35);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < wanted; i++) sb.append("* ");
-        font.draw(hudBatch, sb.toString(), 35, h - 80);
-        if (driving)
-            font.draw(hudBatch, Math.abs((int) (currentCar.speed * 3.6f)) + " км/ч", w / 2f - 60, 60);
-        if (messageTimer > 0) {
-            font.draw(hudBatch, message, 35, 180);
-            messageTimer -= Gdx.graphics.getDeltaTime();
-        }
-        font.draw(hudBatch, driving ? "EXIT" : "E", exitBtn.x + 48, 115);
-        hudBatch.end();
-    }
-
-    private void dot(Vector3 p, float mx, float my, int size, float r) {
-        float u = (p.x + WORLD / 2) / WORLD;
-        float v = (p.z + WORLD / 2) / WORLD;
-        shapes.circle(mx + u * size, my + (1 - v) * size, r);
-    }
-
-    @Override
-    public void resize(int width, int height) {
-        cam.viewportWidth = width;
-        cam.viewportHeight = height;
-        cam.update();
-        exitBtn.set(width - 170, height - 170, 140, 140);
-    }
-
-    @Override public void pause() { }
-    @Override public void resume() { }
-
-    @Override
-    public void dispose() {
-        modelBatch.dispose();
-        hudBatch.dispose();
-        shapes.dispose();
-        font.dispose();
-        worldModel.dispose();
-        windowsModel.dispose();
-        if (carModels != null) for (Model m : carModels) m.dispose();
-        if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
-        policeModel.dispose();
-        pickupModel.dispose();
-    }
-}
+            } else if (r == 6) {               // грузовик
+                c = new Car(new
