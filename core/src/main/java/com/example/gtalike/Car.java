@@ -27,7 +27,7 @@ public class Car {
         prev.set(pos);
         pos.x += MathUtils.sin(heading) * speed * dt;
         pos.z += MathUtils.cos(heading) * speed * dt;
-        if (g.isBuildingAt(pos.x, pos.z)) {
+        if (g.collides(pos.x, pos.z, 1.6f)) {
             pos.set(prev);
             speed *= -0.35f;
         }
