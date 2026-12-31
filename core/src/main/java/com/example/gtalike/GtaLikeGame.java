@@ -1,5 +1,6 @@
 package com.example.gtalike;
 
+import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
@@ -69,6 +70,10 @@ public class GtaLikeGame implements ApplicationListener {
     private float wantedTimer;
     private float blinkT; // общий таймер мигания поворотников
         private String crashText;
+        private Node pLegL, pLegR, pArmL, pArmR;
+    private boolean playerNodesSearched;
+    private float walkPhase;
+    private final Vector3 lastPos = new Vector3();
     private String message = "Подойди к машине и нажми E или EXIT";
     private float messageTimer = 6;
 
@@ -762,7 +767,15 @@ public class GtaLikeGame implements ApplicationListener {
 
         modelBatch.begin(cam);
         modelBatch.render(statics, environment);
-        modelBatch.render(player.instance, environment);
+        if (driving) {
+            if (currentCar.instance.model == motoModel || currentCar.instance.model == scooterModel) {
+                player.instance.transform.set(currentCar.instance.transform);
+                player.instance.transform.translate(0, 0.55f, -0.35f);
+                modelBatch.render(player.instance, environment);
+            }
+        } else {
+            modelBatch.render(player.instance, environment);
+        }
         for (Car c : cars) {
             modelBatch.render(c.instance, environment);
             if (c.sigs != null) {
@@ -775,9 +788,43 @@ public class GtaLikeGame implements ApplicationListener {
         for (ModelInstance m : pickupInstances) modelBatch.render(m, environment);
         modelBatch.end();
 
+        animatePlayer(dt);
+        if (citySound != null && engineSound != null) {
+            if (driving) {
+                if (engineId == -1) engineId = engineSound.loop();
+                engineSound.setPitch(engineId, 0.7f + Math.min(Math.abs(currentCar.speed) / 40f, 0.8f));
+            } else if (engineId != -1) {
+                engineSound.stop(engineId);
+                engineId = -1;
+            }
+        }
+
         drawHud();
     }
 
+
+    private void animatePlayer(float dt) {
+        if (!playerNodesSearched) {
+            playerNodesSearched = true;
+            pLegL = player.instance.getNode("legL", true);
+            pLegR = player.instance.getNode("legR", true);
+            pArmL = player.instance.getNode("armL", true);
+            pArmR = player.instance.getNode("armR", true);
+        }
+        float dx = player.pos.x - lastPos.x, dz = player.pos.z - lastPos.z;
+        lastPos.set(player.pos);
+        float moved = (float) Math.sqrt(dx * dx + dz * dz);
+        if (moved > 0.001f && !driving) walkPhase += moved * 2.2f;
+        if (pLegL == null) return;
+        float swing = MathUtils.sin(walkPhase) * (moved > 0.001f ? 0.55f : 0f) * MathUtils.radiansToDegrees;
+        pLegL.rotation.setFromAxis(Vector3.X, swing);
+        pLegR.rotation.setFromAxis(Vector3.X, -swing);
+        pArmL.rotation.setFromAxis(Vector3.X, -swing);
+        pArmR.rotation.setFromAxis(Vector3.X, swing);
+        player.instance.calculateTransforms();
+    }
+
+    
     private void drawCrash() {
         Gdx.gl.glClearColor(0, 0, 0, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
