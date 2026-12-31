@@ -19,6 +19,11 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
@@ -29,10 +34,26 @@ dependencies {
     natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-x86_64"
 }
 
-tasks.register('extractNatives', Copy) {
-    from(configurations.natives.collect { zipTree(it) }) {
-        include 'armeabi-v7a/*.so', 'arm64-v8a/*.so', 'x86_64/*.so'
+// Распаковка .so из natives-архивов в jniLibs по ABI
+tasks.register('copyAndroidNatives') {
+    doLast {
+        def dirs = [
+                'natives-armeabi-v7a': file('src/main/jniLibs/armeabi-v7a'),
+                'natives-arm64-v8a'  : file('src/main/jniLibs/arm64-v8a'),
+                'natives-x86_64'     : file('src/main/jniLibs/x86_64')
+        ]
+        dirs.values().each { it.mkdirs() }
+        configurations.natives.files.each { jar ->
+            dirs.each { suffix, dir ->
+                if (jar.name.endsWith(suffix + '.jar')) {
+                    copy {
+                        from zipTree(jar)
+                        into dir
+                        exclude '**/META-INF/**'
+                    }
+                }
+            }
+        }
     }
-    into file('src/main/jniLibs')
 }
-preBuild.dependsOn extractNatives
+preBuild.dependsOn copyAndroidNatives
