@@ -793,6 +793,7 @@ public class GtaLikeGame implements ApplicationListener {
                 Gdx.graphics.getWidth() - 30, Align.left, true);
         hudBatch.end();
     }
+        private void drawHud() {
         float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
 
