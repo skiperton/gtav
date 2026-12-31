@@ -20,7 +20,7 @@ public class Car {
         if (throttle > 0.05f) speed += 14 * throttle * dt;
         else if (throttle < -0.05f) speed -= 14 * dt;
         else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
-        speed = MathUtils.clamp(speed, -8, police ? 20 : 22);
+        speed = MathUtils.clamp(speed, -8, police ? 20 : 24);
 
         heading += steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
 
