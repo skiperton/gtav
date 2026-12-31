@@ -681,8 +681,7 @@ public class GtaLikeGame implements ApplicationListener {
             player.walk(dt, turn, move, this);
         }
 
-        for (Car c : cars) c.update(dt, this);
-
+        for (int i = 0; i < cars.size; i++) cars.get(i).update(dt, this);
         // страховка: машины не проезжают друг сквозь друга
         for (int i = 0; i < cars.size; i++) {
             Car a = cars.get(i);
