@@ -82,7 +82,6 @@ public class GtaLikeGame implements ApplicationListener {
     private static final float JOY_R = 120;
     private final Vector3 tmp = new Vector3();
 
-    @Override
      @Override
     public void create() {
         try {
