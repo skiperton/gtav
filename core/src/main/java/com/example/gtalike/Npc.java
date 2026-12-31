@@ -25,7 +25,7 @@ public class Npc {
         float ox = pos.x, oz = pos.z;
         pos.x += MathUtils.sin(heading) * 1.4f * dt;
         pos.z += MathUtils.cos(heading) * 1.4f * dt;
-        if (g.isBuildingAt(pos.x, pos.z)) { pos.x = ox; pos.z = oz; timer = 0; }
+        if (g.collides(pos.x, pos.z, 0.4f)) { pos.x = ox; pos.z = oz; timer = 0; }
         g.clampToWorld(pos);
         instance.transform.setTranslation(pos.x, 0, pos.z)
                 .rotate(Vector3.Y, heading * MathUtils.radiansToDegrees);
