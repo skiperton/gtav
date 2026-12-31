@@ -1,0 +1,38 @@
+apply plugin: 'com.android.application'
+
+configurations { natives }
+
+android {
+    namespace 'com.example.gtalike.android'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.example.gtalike'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-armeabi-v7a"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-arm64-v8a"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-x86_64"
+}
+
+tasks.register('extractNatives', Copy) {
+    from(configurations.natives.collect { zipTree(it) }) {
+        include 'armeabi-v7a/*.so', 'arm64-v8a/*.so', 'x86_64/*.so'
+    }
+    into file('src/main/jniLibs')
+}
+preBuild.dependsOn extractNatives
