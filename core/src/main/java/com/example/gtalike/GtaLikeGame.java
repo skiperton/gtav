@@ -1,5 +1,6 @@
 package com.example.gtalike;
 
+import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.ApplicationListener;
@@ -69,13 +70,16 @@ public class GtaLikeGame implements ApplicationListener {
     public int wanted;
     private float wantedTimer;
     private float blinkT; // общий таймер мигания поворотников
-        private String crashText;
-        private Node pLegL, pLegR, pArmL, pArmR;
+    private String crashText;
+    private Node pLegL, pLegR, pArmL, pArmR;
     private boolean playerNodesSearched;
     private float walkPhase;
     private final Vector3 lastPos = new Vector3();
     private String message = "Подойди к машине и нажми E или EXIT";
     private float messageTimer = 6;
+
+    private Sound citySound, engineSound;
+    private long cityId = -1, engineId = -1;
 
     private final Rectangle exitBtn = new Rectangle();
     private int joyPointer = -1;
@@ -87,7 +91,7 @@ public class GtaLikeGame implements ApplicationListener {
     private static final float JOY_R = 120;
     private final Vector3 tmp = new Vector3();
 
-     @Override
+    @Override
     public void create() {
         try {
             safeCreate();
@@ -157,6 +161,19 @@ public class GtaLikeGame implements ApplicationListener {
         font = new BitmapFont();
         font.getData().setScale(1.5f);
         resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+
+        // звук города и мотора; если файлов нет — играем молча
+        try {
+            citySound = Gdx.audio.newSound(Gdx.files.internal("sound/city.ogg"));
+            engineSound = Gdx.audio.newSound(Gdx.files.internal("sound/engine.ogg"));
+        } catch (Throwable t) {
+            citySound = null;
+            engineSound = null;
+        }
+        if (citySound != null) {
+            cityId = citySound.loop();
+            citySound.setVolume(cityId, 0.5f);
+        }
     }
 
     private float spawnX() {
@@ -165,6 +182,23 @@ public class GtaLikeGame implements ApplicationListener {
 
     public static float cellCenter(int i) {
         return (i - GRID / 2) * CELL + CELL / 2f;
+    }
+
+    // ближайшая осевая линия дороги по координате
+    private static float nearestRoad(float v) {
+        float off = (GRID / 2f) * CELL - CELL / 2f;
+        return Math.round((v + off) / CELL) * CELL - off;
+    }
+
+    // высота земли: на тротуаре — 0.35, на дороге — 0
+    public float groundY(float x, float z) {
+        float off = (GRID / 2f) * CELL - CELL / 2f;
+        int ix = MathUtils.clamp((int) Math.floor((x + off) / CELL), 0, GRID - 1);
+        int iz = MathUtils.clamp((int) Math.floor((z + off) / CELL), 0, GRID - 1);
+        if (ix % ROAD_STEP == 0 || iz % ROAD_STEP == 0) return 0;
+        float lx = x - cellCenter(ix), lz = z - cellCenter(iz);
+        if (Math.abs(lx) < (CELL - 8) / 2f && Math.abs(lz) < (CELL - 8) / 2f) return 0.35f;
+        return 0;
     }
 
     private Model box(Color c, float w, float h, float d) {
@@ -493,6 +527,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
         return new Vector3(0, 0, 0);
     }
+
     // столкновение с домами: точка + радиус против прямоугольников домов
     public boolean collides(float x, float z, float r) {
         if (Math.abs(x) > WORLD / 2 - 2 || Math.abs(z) > WORLD / 2 - 2) return true;
@@ -565,6 +600,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
         cars.add(c);
     }
+
     private void spawnNpc() {
         Npc n = new Npc(new ModelInstance(humanoidModels[MathUtils.random(humanoidModels.length - 1)]));
         for (int t = 0; t < 40; t++) {
@@ -595,6 +631,7 @@ public class GtaLikeGame implements ApplicationListener {
         message = s;
         messageTimer = 3;
     }
+
     private void handleInput() {
         turn = 0; move = 0;
         if (Gdx.input.isKeyPressed(Input.Keys.A)) turn += 1;
@@ -645,14 +682,15 @@ public class GtaLikeGame implements ApplicationListener {
             tmp.set(-MathUtils.cos(currentCar.heading), 0, MathUtils.sin(currentCar.heading)).scl(2.5f);
             player.pos.set(currentCar.pos).add(tmp);
             if (collides(player.pos.x, player.pos.z, 0.6f)) player.pos.set(currentCar.pos);
-            player.pos.y = 0;
+            player.pos.y = groundY(player.pos.x, player.pos.z);
             driving = false;
             currentCar = null;
             say("Ты вышел из машины");
         } else {
             Car best = null;
             float bd = 6;
-            for (Car c : cars) {
+            for (int i = 0; i < cars.size; i++) {
+                Car c = cars.get(i);
                 if (c.police || c.occupied) continue;
                 float d = c.pos.dst(player.pos);
                 if (d < bd) { bd = d; best = c; }
@@ -661,6 +699,14 @@ public class GtaLikeGame implements ApplicationListener {
                 best.occupied = true;
                 currentCar = best;
                 driving = true;
+                // на мото/самокате хозяин рядом — он испуганно убегает
+                if (best.instance.model == motoModel || best.instance.model == scooterModel) {
+                    ModelInstance mi = new ModelInstance(humanoidModels[MathUtils.random(humanoidModels.length - 1)]);
+                    Npc owner = new Npc(mi);
+                    owner.pos.set(best.pos.x, 0, best.pos.z);
+                    owner.scareFrom(best.pos);
+                    npcs.add(owner);
+                }
                 say("Едем! Джойстик — газ и руль, назад — тормоз");
             } else {
                 say("Рядом нет машины");
@@ -674,8 +720,9 @@ public class GtaLikeGame implements ApplicationListener {
         money = Math.max(0, money - 200);
         if (driving) { driving = false; currentCar.occupied = false; currentCar = null; }
         player.pos.set(spawnX(), 0, spawnX());
-        for (Car c : cars) c.speed = 0;
+        for (int i = 0; i < cars.size; i++) cars.get(i).speed = 0;
     }
+
     private void update(float dt) {
         blinkT += dt;
 
@@ -684,6 +731,7 @@ public class GtaLikeGame implements ApplicationListener {
             player.pos.set(currentCar.pos);
         } else {
             player.walk(dt, turn, move, this);
+            player.pos.y = groundY(player.pos.x, player.pos.z);
         }
 
         for (int i = 0; i < cars.size; i++) cars.get(i).update(dt, this);
@@ -708,7 +756,21 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
-        for (Npc n : npcs) n.update(dt, this);
+        // машины без водителя не съезжают с дороги на тротуары
+        for (int i = 0; i < cars.size; i++) {
+            Car c = cars.get(i);
+            if (driving && c == currentCar) continue;
+            if (c.dir == 0 || c.dir == 2) {
+                float near = nearestRoad(c.pos.x);
+                c.pos.x = MathUtils.clamp(c.pos.x, near - 6.5f, near + 6.5f);
+            } else {
+                float near = nearestRoad(c.pos.z);
+                c.pos.z = MathUtils.clamp(c.pos.z, near - 6.5f, near + 6.5f);
+            }
+            c.sync();
+        }
+
+        for (int i = 0; i < npcs.size; i++) npcs.get(i).update(dt, this);
 
         spin += dt * 120;
         for (int i = 0; i < pickups.size; i++) {
@@ -724,7 +786,7 @@ public class GtaLikeGame implements ApplicationListener {
         wantedTimer -= dt;
         if (wantedTimer <= 0 && wanted > 0) { wanted--; wantedTimer = 12; }
         int policeCount = 0;
-        for (Car c : cars) if (c.police) policeCount++;
+        for (int i = 0; i < cars.size; i++) if (cars.get(i).police) policeCount++;
         while (policeCount < wanted) { spawnCar(true); policeCount++; }
         for (int i = cars.size - 1; i >= 0; i--) {
             Car c = cars.get(i);
@@ -733,7 +795,7 @@ public class GtaLikeGame implements ApplicationListener {
 
         // поворотники мигают общим таймером
         boolean blinkOn = (blinkT % 0.8f) < 0.4f;
-        for (Car c : cars) c.syncSignals(blinkOn);
+        for (int i = 0; i < cars.size; i++) cars.get(i).syncSignals(blinkOn);
 
         float h = driving ? currentCar.heading : player.heading;
         Vector3 target = driving ? currentCar.pos : player.pos;
@@ -745,8 +807,7 @@ public class GtaLikeGame implements ApplicationListener {
         cam.update();
     }
 
-
-     @Override
+    @Override
     public void render() {
         if (crashText != null) { drawCrash(); return; }
         try {
@@ -776,7 +837,8 @@ public class GtaLikeGame implements ApplicationListener {
         } else {
             modelBatch.render(player.instance, environment);
         }
-        for (Car c : cars) {
+        for (int i = 0; i < cars.size; i++) {
+            Car c = cars.get(i);
             modelBatch.render(c.instance, environment);
             if (c.sigs != null) {
                 for (ModelInstance s : c.sigs) {
@@ -784,8 +846,10 @@ public class GtaLikeGame implements ApplicationListener {
                 }
             }
         }
-        for (Npc n : npcs) if (n.alive) modelBatch.render(n.instance, environment);
-        for (ModelInstance m : pickupInstances) modelBatch.render(m, environment);
+        for (int i = 0; i < npcs.size; i++)
+            if (npcs.get(i).alive) modelBatch.render(npcs.get(i).instance, environment);
+        for (int i = 0; i < pickupInstances.size; i++)
+            modelBatch.render(pickupInstances.get(i), environment);
         modelBatch.end();
 
         animatePlayer(dt);
@@ -801,7 +865,6 @@ public class GtaLikeGame implements ApplicationListener {
 
         drawHud();
     }
-
 
     private void animatePlayer(float dt) {
         if (!playerNodesSearched) {
@@ -824,7 +887,6 @@ public class GtaLikeGame implements ApplicationListener {
         player.instance.calculateTransforms();
     }
 
-    
     private void drawCrash() {
         Gdx.gl.glClearColor(0, 0, 0, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -838,9 +900,15 @@ public class GtaLikeGame implements ApplicationListener {
                 Gdx.graphics.getWidth() - 30, Align.left, true);
         hudBatch.end();
     }
-        private void drawHud() {
+
+    private void drawHud() {
         float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
+
+        // полупрозрачные чёрные панели под деньгами и спидометром
+        shapes.setColor(0, 0, 0, 0.45f);
+        shapes.rect(20, h - 135, 260, 110);
+        shapes.rect(w / 2f - 150, 25, 300, 100);
 
         if (joyPointer != -1) {
             shapes.setColor(1, 1, 1, 0.25f);
@@ -869,27 +937,37 @@ public class GtaLikeGame implements ApplicationListener {
         shapes.setColor(1, 1, 0.2f, 0.9f);
         dot(player.pos, mx, my, size, 4);
         shapes.setColor(0.5f, 0.5f, 0.5f, 0.9f);
-        for (Car c : cars) if (!c.police) dot(c.pos, mx, my, size, 2.5f);
+        for (int i = 0; i < cars.size; i++) if (!cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 2.5f);
         shapes.setColor(1, 0.2f, 0.2f, 0.9f);
-        for (Car c : cars) if (c.police) dot(c.pos, mx, my, size, 3);
+        for (int i = 0; i < cars.size; i++) if (cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 3);
         shapes.setColor(1, 1, 1, 0.9f);
-        for (Npc n : npcs) if (n.alive) dot(n.pos, mx, my, size, 2);
+        for (int i = 0; i < npcs.size; i++) if (npcs.get(i).alive) dot(npcs.get(i).pos, mx, my, size, 2);
         shapes.setColor(0.2f, 1, 0.3f, 1);
-        for (Vector3 p : pickups) dot(p, mx, my, size, 3);
+        for (int i = 0; i < pickups.size; i++) dot(pickups.get(i), mx, my, size, 3);
         shapes.end();
 
         hudBatch.begin();
-        font.draw(hudBatch, "$ " + money, 35, h - 35);
+
+        font.getData().setScale(2.2f);
+        font.draw(hudBatch, "$ " + money, 40, h - 60);
+
+        font.getData().setScale(1.6f);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < wanted; i++) sb.append("* ");
-        font.draw(hudBatch, sb.toString(), 35, h - 80);
-        if (driving)
-            font.draw(hudBatch, Math.abs((int) (currentCar.speed * 3.6f)) + " км/ч", w / 2f - 60, 60);
+        font.draw(hudBatch, sb.toString(), 40, h - 122);
+
+        if (driving) {
+            font.getData().setScale(2.2f);
+            font.draw(hudBatch, Math.abs((int) (currentCar.speed * 3.6f)) + " км/ч", w / 2f - 110, 60);
+        }
+
+        font.getData().setScale(1.2f);
         if (messageTimer > 0) {
             font.draw(hudBatch, message, 35, 180);
             messageTimer -= Gdx.graphics.getDeltaTime();
         }
         font.draw(hudBatch, driving ? "EXIT" : "E", exitBtn.x + 48, 115);
+        font.getData().setScale(1.5f);
         hudBatch.end();
     }
 
@@ -913,6 +991,8 @@ public class GtaLikeGame implements ApplicationListener {
 
     @Override
     public void dispose() {
+        if (citySound != null) citySound.dispose();
+        if (engineSound != null) engineSound.dispose();
         modelBatch.dispose();
         hudBatch.dispose();
         shapes.dispose();
