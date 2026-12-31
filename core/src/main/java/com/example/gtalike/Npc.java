@@ -133,6 +133,7 @@ public class Npc {
         legR.rotation.setFromAxis(Vector3.X, -swing * MathUtils.radiansToDegrees);
         armL.rotation.setFromAxis(Vector3.X, -swing * MathUtils.radiansToDegrees);
         armR.rotation.setFromAxis(Vector3.X, swing * MathUtils.radiansToDegrees);
+        instance.calculateTransforms();
 
         for (int i = 0; i < g.cars.size; i++) {
             Car c = g.cars.get(i);
