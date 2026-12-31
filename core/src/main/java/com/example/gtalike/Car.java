@@ -6,11 +6,206 @@ import com.badlogic.gdx.math.Vector3;
 
 public class Car {
     public final ModelInstance instance;
-    // поворотники: [0] лев. передний, [1] лев. задний, [2] прав. передний, [3] прав. задний
-    public ModelInstance[] inds;
+    // поворотники: 0 — лев. передний, 1 — лев. задний, 2 — прав. передний, 3 — прав. задний
+    public ModelInstance[] sigs = new ModelInstance[4];
+    public final boolean[] sigOn = new boolean[4];
+
     public final Vector3 pos = new Vector3();
     public float heading, speed;
     public boolean police, occupied;
-    public float w = 2.2f, len = 4.6f;   // габариты (нужны для грузовиков и мото)
+    public float w = 2.2f, len = 4.6f;   // габариты кузова
     public boolean truck, moto;
-    public int dir;                      // куда едет ИИ: 0=+Z 1=+X 2=-Z 3
+
+    // куда едет ИИ: 0 = +Z, 1 = +X, 2 = -Z, 3 = -X
+    public int dir;
+    public int signal;                   // -1 левый, 1 правый, 0 нет
+    private boolean turning;
+    private float targetHeading;
+    private float signalTimer;
+    private final Vector3 prev = new Vector3();
+
+    public Car(ModelInstance instance, boolean police) {
+        this.instance = instance;
+        this.police = police;
+    }
+
+    // ручное вождение (игрок)
+    public void drive(float dt, float steer, float throttle, GtaLikeGame g) {
+        if (throttle > 0.05f) speed += 14 * throttle * dt;
+        else if (throttle < -0.05f) speed -= 14 * dt;
+        else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
+        speed = MathUtils.clamp(speed, -8, police ? 20 : 24);
+
+        // поворотник включается, пока руль повёрнут, и держится ещё полсекунды
+        if (Math.abs(steer) > 0.15f) signalTimer = 0.6f;
+        if (signalTimer > 0) {
+            signalTimer -= dt;
+            signal = steer < 0 ? -1 : 1;
+        } else signal = 0;
+
+        heading += steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
+
+        prev.set(pos);
+        pos.x += MathUtils.sin(heading) * speed * dt;
+        pos.z += MathUtils.cos(heading) * speed * dt;
+        if (g.collides(pos.x, pos.z, 1.6f)) {
+            pos.set(prev);
+            speed *= -0.35f;
+        }
+        g.clampToWorld(pos);
+        sync();
+    }
+
+    public static float angleFor(int d) {
+        switch (d) {
+            case 1: return MathUtils.PI / 2;   // +X
+            case 2: return MathUtils.PI;       // -Z
+            case 3: return -MathUtils.PI / 2;  // -X
+            default: return 0;                 // +Z
+        }
+    }
+
+    // ИИ-движение по дорогам: полосы, перекрёстки с поворотами, поворотники, пешеходы
+    public void traffic(float dt, GtaLikeGame g) {
+        float cruise = truck ? 7 : (moto ? 11 : 9);
+
+        // точка перед машиной — проверяем, не стоит ли там человек
+        float look = len / 2 + 3.5f;
+        float fx = pos.x + MathUtils.sin(heading) * look;
+        float fz = pos.z + MathUtils.cos(heading) * look;
+        boolean blocked = false;
+
+        if (!g.driving && g.player.pos.dst(fx, 0, fz) < 3f) blocked = true;
+        if (!blocked) {
+            for (Npc n : g.npcs) {
+                if (n.alive && n.pos.dst(fx, 0, fz) < 2.6f) { blocked = true; break; }
+            }
+        }
+        // и не едет ли впереди другая машина
+        if (!blocked) {
+            for (Car c : g.cars) {
+                if (c == this) continue;
+                if (c.pos.dst(fx, 0, fz) < 4.5f) { blocked = true; break; }
+            }
+        }
+
+        if (blocked) speed = Math.max(0, speed - 20 * dt);
+        else speed = Math.min(cruise, speed + 10 * dt);
+
+        // у перекрёстка: прямо или поворот (с поворотником)
+        int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
+        int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
+        boolean crossCell = cxi % GtaLikeGame.ROAD_STEP == 0 && czi % GtaLikeGame.ROAD_STEP == 0;
+
+        if (crossCell && !turning) {
+            float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+            float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+            float along = (dir == 0 || dir == 2) ? (cz - pos.z) : (cx - pos.x);
+            if (Math.abs(along) < 2.5f) {
+                float r = MathUtils.random();
+                if (r > 0.7f) {
+                    int left = (dir + 3) % 4, right = (dir + 1) % 4;
+                    dir = MathUtils.random(0, 1) == 0 ? left : right;
+                    signal = dir == left ? -1 : 1;
+                    targetHeading = angleFor(dir);
+                    turning = true;
+                    speed = Math.min(speed, 5);
+                }
+            }
+        }
+
+        if (turning) {
+            float diff = targetHeading - heading;
+            while (diff > MathUtils.PI) diff -= MathUtils.PI2;
+            while (diff < -MathUtils.PI) diff += MathUtils.PI2;
+            float step = Math.signum(diff) * Math.min(Math.abs(diff), 2.2f * dt);
+            heading += step;
+            if (Math.abs(diff) < 0.04f) {
+                heading = targetHeading;
+                turning = false;
+                signalTimer = 0.8f; // сигнал гаснет не сразу
+                // встаём в свою полосу
+                snapToLane(g);
+            }
+        }
+
+        prev.set(pos);
+        pos.x += MathUtils.sin(heading) * speed * dt;
+        pos.z += MathUtils.cos(heading) * speed * dt;
+        if (g.collides(pos.x, pos.z, 1.5f)) {
+            pos.set(prev);
+            speed *= -0.3f;
+        }
+        g.clampToWorld(pos);
+        sync();
+    }
+
+    // выравнивание в полосу после поворота
+    private void snapToLane(GtaLikeGame g) {
+        float lane = 6;
+        int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
+        int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
+        if (dir == 0 || dir == 2) {
+            float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+            pos.x = cx + (dir == 0 ? -lane : lane);
+        } else {
+            float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+            pos.z = cz + (dir == 1 ? lane : -lane);
+        }
+    }
+
+    // погоня полиции (как раньше, но без полос)
+    public void chase(float dt, GtaLikeGame g) {
+        Vector3 t = g.driving ? g.currentCar.pos : g.player.pos;
+        float dx = t.x - pos.x, dz = t.z - pos.z;
+        float dist = (float) Math.sqrt(dx * dx + dz * dz);
+        float target = MathUtils.atan2(dx, dz);
+        float diff = target - heading;
+        while (diff > MathUtils.PI) diff -= MathUtils.PI2;
+        while (diff < -MathUtils.PI) diff += MathUtils.PI2;
+        float steer = MathUtils.clamp(diff * 1.2f, -1, 1);
+        float throttle = dist > 8 ? 1 : (Math.abs(speed) > 6 ? -1 : 0.2f);
+        drive(dt, steer, throttle, g);
+        if (dist < 3.5f) g.busted();
+    }
+
+    public void update(float dt, GtaLikeGame g) {
+        if (occupied) drive(dt, g.turn, g.move, g);
+        else if (police && g.wanted > 0) chase(dt, g);
+        else traffic(dt, g);
+    }
+
+    // 0 = +Z, 1 = +X, 2 = -Z, 3 = -X — стартовая ориентация ИИ
+    public void setDir(int d) {
+        dir = d;
+        heading = angleFor(d);
+    }
+
+    public void sync() {
+        // пересобираем трансформацию с нуля — иначе поворот накапливается каждый кадр
+        instance.transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees);
+        instance.transform.setTranslation(pos.x, 0, pos.z);
+    }
+
+    // мигание поворотников; blinkOn присылает игра (общий таймер)
+    public void syncSignals(boolean blinkOn) {
+        sigOn[0] = sigOn[1] = signal == -1 && blinkOn;
+        sigOn[2] = sigOn[3] = signal == 1 && blinkOn;
+        if (!blinkOn && signal == 0) {
+            sigOn[0] = sigOn[1] = sigOn[2] = sigOn[3] = false;
+        }
+        float sx = w / 2 - 0.15f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.8f;
+        float fx = MathUtils.sin(heading), fz2 = MathUtils.cos(heading);
+        float rx = fz2, rz2 = -fx;
+        if (sigs[0] != null) {
+            sigs[0].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
+                    .setTranslation(pos.x + fx * fz - rx * sx, y, pos.z + fz2 * fz - rz2 * sx);
+            sigs[1].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
+                    .setTranslation(pos.x + fx * rz - rx * sx, y, pos.z + fz2 * rz - rz2 * sx);
+            sigs[2].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
+                    .setTranslation(pos.x + fx * fz + rx * sx, y, pos.z + fz2 * fz + rz2 * sx);
+            sigs[3].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
+                    .setTranslation(pos.x + fx * rz + rx * sx, y, pos.z + fz2 * rz + rz2 * sx);
+        }
+    }
+}
