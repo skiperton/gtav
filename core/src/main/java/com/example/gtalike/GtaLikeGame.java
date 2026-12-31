@@ -543,3 +543,303 @@ public class GtaLikeGame implements ApplicationListener {
         }
         cars.add(c);
     }
+    private void spawnNpc() {
+        Npc n = new Npc(new ModelInstance(humanoidModels[MathUtils.random(humanoidModels.length - 1)]));
+        for (int t = 0; t < 40; t++) {
+            int cx = MathUtils.random(GRID - 1), cz = MathUtils.random(GRID - 1);
+            if (cx % ROAD_STEP == 0 || cz % ROAD_STEP == 0) continue;
+            float half = CELL / 2f - 2.5f;
+            n.pos.set(cellCenter(cx) + MathUtils.random(-half, half), 0,
+                    cellCenter(cz) + MathUtils.random(-half, half));
+            if (!collides(n.pos.x, n.pos.z, 0.4f)) break;
+        }
+        npcs.add(n);
+    }
+
+    private void spawnPickup() {
+        Vector3 p = randomRoadPoint();
+        pickups.add(p);
+        pickupInstances.add(new ModelInstance(pickupModel));
+    }
+
+    public void hitPedestrian() {
+        money = Math.max(0, money - 50);
+        wanted = Math.min(3, wanted + 1);
+        wantedTimer = 15;
+        say("Полиция в розыске!");
+    }
+
+    private void say(String s) {
+        message = s;
+        messageTimer = 3;
+    }
+    private void handleInput() {
+        turn = 0; move = 0;
+        if (Gdx.input.isKeyPressed(Input.Keys.A)) turn += 1;
+        if (Gdx.input.isKeyPressed(Input.Keys.D)) turn -= 1;
+        if (Gdx.input.isKeyPressed(Input.Keys.W)) move += 1;
+        if (Gdx.input.isKeyPressed(Input.Keys.S)) move -= 1;
+        if (Gdx.input.isKeyPressed(Input.Keys.E) && !eHeld) toggleCar();
+        eHeld = Gdx.input.isKeyPressed(Input.Keys.E);
+
+        float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        boolean anyExit = false;
+
+        for (int i = 0; i < 5; i++) {
+            if (!Gdx.input.isTouched(i)) continue;
+            float x = Gdx.input.getX(i), y = Gdx.input.getY(i);
+
+            if (exitBtn.contains(x, y)) {
+                if (!exitHeld) toggleCar();
+                exitHeld = true;
+                anyExit = true;
+                continue;
+            }
+            if (x < w * 0.55f) {
+                if (joyPointer == -1) {
+                    joyPointer = i;
+                    joyCenter.set(x, y);
+                    joyVec.set(0, 0);
+                }
+                if (joyPointer == i) {
+                    joyVec.set(x - joyCenter.x, -(y - joyCenter.y));
+                    float len = joyVec.len();
+                    if (len > JOY_R) joyVec.scl(JOY_R / len);
+                    turn = MathUtils.clamp(-joyVec.x / JOY_R, -1, 1);
+                    move = MathUtils.clamp(joyVec.y / JOY_R, -1, 1);
+                }
+            }
+        }
+        if (!anyExit) exitHeld = false;
+        if (joyPointer != -1 && !Gdx.input.isTouched(joyPointer)) {
+            joyPointer = -1;
+            joyVec.set(0, 0);
+        }
+    }
+
+    public void toggleCar() {
+        if (driving) {
+            currentCar.occupied = false;
+            tmp.set(-MathUtils.cos(currentCar.heading), 0, MathUtils.sin(currentCar.heading)).scl(2.5f);
+            player.pos.set(currentCar.pos).add(tmp);
+            if (collides(player.pos.x, player.pos.z, 0.6f)) player.pos.set(currentCar.pos);
+            player.pos.y = 0;
+            driving = false;
+            currentCar = null;
+            say("Ты вышел из машины");
+        } else {
+            Car best = null;
+            float bd = 6;
+            for (Car c : cars) {
+                if (c.police || c.occupied) continue;
+                float d = c.pos.dst(player.pos);
+                if (d < bd) { bd = d; best = c; }
+            }
+            if (best != null) {
+                best.occupied = true;
+                currentCar = best;
+                driving = true;
+                say("Едем! Джойстик — газ и руль, назад — тормоз");
+            } else {
+                say("Рядом нет машины");
+            }
+        }
+    }
+
+    public void busted() {
+        say("ПОЙМАЛИ! Розыск сброшен");
+        wanted = 0;
+        money = Math.max(0, money - 200);
+        if (driving) { driving = false; currentCar.occupied = false; currentCar = null; }
+        player.pos.set(spawnX(), 0, spawnX());
+        for (Car c : cars) c.speed = 0;
+    }
+    private void update(float dt) {
+        blinkT += dt;
+
+        if (driving) {
+            currentCar.drive(dt, turn, move, this);
+            player.pos.set(currentCar.pos);
+        } else {
+            player.walk(dt, turn, move, this);
+        }
+
+        for (Car c : cars) c.update(dt, this);
+
+        // страховка: машины не проезжают друг сквозь друга
+        for (int i = 0; i < cars.size; i++) {
+            Car a = cars.get(i);
+            for (int j = i + 1; j < cars.size; j++) {
+                Car b = cars.get(j);
+                float dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < 3.2f * 3.2f && d2 > 0.0001f) {
+                    float dist = (float) Math.sqrt(d2);
+                    float push = (3.2f - dist) * 0.5f;
+                    float nx = dx / dist, nz = dz / dist;
+                    a.pos.x -= nx * push; a.pos.z -= nz * push;
+                    b.pos.x += nx * push; b.pos.z += nz * push;
+                    a.speed *= -0.3f;
+                    b.speed *= -0.3f;
+                    a.sync();
+                    b.sync();
+                }
+            }
+        }
+
+        for (Npc n : npcs) n.update(dt, this);
+
+        spin += dt * 120;
+        for (int i = 0; i < pickups.size; i++) {
+            Vector3 p = pickups.get(i);
+            if (p.dst2(player.pos) < 9) {
+                money += 100;
+                say("+100$");
+                p.set(randomRoadPoint());
+            }
+            pickupInstances.get(i).transform.setTranslation(p).rotate(Vector3.Y, spin);
+        }
+
+        wantedTimer -= dt;
+        if (wantedTimer <= 0 && wanted > 0) { wanted--; wantedTimer = 12; }
+        int policeCount = 0;
+        for (Car c : cars) if (c.police) policeCount++;
+        while (policeCount < wanted) { spawnCar(true); policeCount++; }
+        for (int i = cars.size - 1; i >= 0; i--) {
+            Car c = cars.get(i);
+            if (c.police && wanted == 0) cars.removeIndex(i);
+        }
+
+        // поворотники мигают общим таймером
+        boolean blinkOn = (blinkT % 0.8f) < 0.4f;
+        for (Car c : cars) c.syncSignals(blinkOn);
+
+        float h = driving ? currentCar.heading : player.heading;
+        Vector3 target = driving ? currentCar.pos : player.pos;
+        float dist = driving ? 9f : 5f, height = driving ? 4.5f : 3f;
+        tmp.set(target.x - MathUtils.sin(h) * dist, height, target.z - MathUtils.cos(h) * dist);
+        cam.position.lerp(tmp, Math.min(1, dt * 6));
+        cam.lookAt(target.x, 1.5f, target.z);
+        cam.up.set(0, 1, 0);
+        cam.update();
+    }
+
+    @Override
+    public void render() {
+        float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
+        handleInput();
+        update(dt);
+
+        Gdx.gl.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        Gdx.gl.glClearColor(0.5f, 0.7f, 0.95f, 1);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        modelBatch.begin(cam);
+        modelBatch.render(statics, environment);
+        modelBatch.render(player.instance, environment);
+        for (Car c : cars) {
+            modelBatch.render(c.instance, environment);
+            if (c.sigs != null) {
+                for (ModelInstance s : c.sigs) {
+                    if (c.sigOn[0] || c.sigOn[2]) modelBatch.render(s, environment);
+                }
+            }
+        }
+        for (Npc n : npcs) if (n.alive) modelBatch.render(n.instance, environment);
+        for (ModelInstance m : pickupInstances) modelBatch.render(m, environment);
+        modelBatch.end();
+
+        drawHud();
+    }
+
+    private void drawHud() {
+        float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+
+        if (joyPointer != -1) {
+            shapes.setColor(1, 1, 1, 0.25f);
+            shapes.circle(joyCenter.x, h - joyCenter.y, JOY_R);
+            shapes.setColor(1, 1, 1, 0.6f);
+            shapes.circle(joyCenter.x + joyVec.x, h - joyCenter.y + joyVec.y, 45);
+        }
+
+        shapes.setColor(driving ? 0.9f : 0.4f, driving ? 0.3f : 0.7f, 0.3f, 0.6f);
+        shapes.rect(exitBtn.x, h - exitBtn.y - exitBtn.height, exitBtn.width, exitBtn.height);
+
+        int size = 200;
+        float mx = w - size - 30, my = 30;
+        shapes.setColor(0, 0, 0, 0.45f);
+        shapes.rect(mx, my, size, size);
+        // дома на миникарте
+        shapes.setColor(0.35f, 0.35f, 0.42f, 0.9f);
+        for (int i = 0; i < buildingRects.size; i++) {
+            float[] b = buildingRects.get(i);
+            float u1 = (b[0] - b[2] + WORLD / 2) / WORLD;
+            float u2 = (b[0] + b[2] + WORLD / 2) / WORLD;
+            float v1 = (b[1] - b[3] + WORLD / 2) / WORLD;
+            float v2 = (b[1] + b[3] + WORLD / 2) / WORLD;
+            shapes.rect(mx + u1 * size, my + (1 - v2) * size, (u2 - u1) * size, (v2 - v1) * size);
+        }
+        shapes.setColor(1, 1, 0.2f, 0.9f);
+        dot(player.pos, mx, my, size, 4);
+        shapes.setColor(0.5f, 0.5f, 0.5f, 0.9f);
+        for (Car c : cars) if (!c.police) dot(c.pos, mx, my, size, 2.5f);
+        shapes.setColor(1, 0.2f, 0.2f, 0.9f);
+        for (Car c : cars) if (c.police) dot(c.pos, mx, my, size, 3);
+        shapes.setColor(1, 1, 1, 0.9f);
+        for (Npc n : npcs) if (n.alive) dot(n.pos, mx, my, size, 2);
+        shapes.setColor(0.2f, 1, 0.3f, 1);
+        for (Vector3 p : pickups) dot(p, mx, my, size, 3);
+        shapes.end();
+
+        hudBatch.begin();
+        font.draw(hudBatch, "$ " + money, 35, h - 35);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < wanted; i++) sb.append("* ");
+        font.draw(hudBatch, sb.toString(), 35, h - 80);
+        if (driving)
+            font.draw(hudBatch, Math.abs((int) (currentCar.speed * 3.6f)) + " км/ч", w / 2f - 60, 60);
+        if (messageTimer > 0) {
+            font.draw(hudBatch, message, 35, 180);
+            messageTimer -= Gdx.graphics.getDeltaTime();
+        }
+        font.draw(hudBatch, driving ? "EXIT" : "E", exitBtn.x + 48, 115);
+        hudBatch.end();
+    }
+
+    private void dot(Vector3 p, float mx, float my, int size, float r) {
+        float u = (p.x + WORLD / 2) / WORLD;
+        float v = (p.z + WORLD / 2) / WORLD;
+        shapes.circle(mx + u * size, my + (1 - v) * size, r);
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        cam.viewportWidth = width;
+        cam.viewportHeight = height;
+        cam.update();
+        exitBtn.set(width - 170, height - 170, 140, 140);
+    }
+
+    @Override public void pause() { }
+    @Override public void resume() { }
+
+    @Override
+    public void dispose() {
+        modelBatch.dispose();
+        hudBatch.dispose();
+        shapes.dispose();
+        font.dispose();
+        worldModel.dispose();
+        windowsModel.dispose();
+        markingModel.dispose();
+        if (carModels != null) for (Model m : carModels) m.dispose();
+        if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
+        policeModel.dispose();
+        truckModel.dispose();
+        motoModel.dispose();
+        scooterModel.dispose();
+        sigModel.dispose();
+        pickupModel.dispose();
+    }
+}
