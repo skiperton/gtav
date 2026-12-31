@@ -1,0 +1,2 @@
+rootProject.name = 'gta-like'
+include 'core', 'android'
