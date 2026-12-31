@@ -507,4 +507,39 @@ public class GtaLikeGame implements ApplicationListener {
                     default: c.w = 2.2f; c.len = 4.6f;
                 }
             } else if (r == 6) {               // грузовик
-                c = new Car(new
+                c = new Car(new ModelInstance(truckModel), false);
+                c.truck = true;
+                c.w = 2.6f;
+                c.len = 8.5f;
+            } else if (r == 7) {               // мотоцикл
+                c = new Car(new ModelInstance(motoModel), false);
+                c.moto = true;
+                c.w = 0.9f;
+                c.len = 2.3f;
+            } else {                           // самокат
+                c = new Car(new ModelInstance(scooterModel), false);
+                c.moto = true;
+                c.w = 0.9f;
+                c.len = 1.8f;
+            }
+        }
+
+        // ставим на дорогу в свою полосу и выбираем направление
+        int gx = MathUtils.random(GRID - 1), gz = MathUtils.random(GRID - 1);
+        if (gx % ROAD_STEP != 0 && gz % ROAD_STEP != 0) gz = (gz / ROAD_STEP) * ROAD_STEP;
+        float x = cellCenter(gx), z = cellCenter(gz);
+        c.setDir(MathUtils.random(3));
+        if (c.dir == 0) { x += -6; }
+        else if (c.dir == 2) { x += 6; }
+        else if (c.dir == 1) { z += 6; }
+        else { z += -6; }
+        c.pos.set(x, 0, z);
+        c.sync();
+
+        // 4 огонька поворотников
+        c.sigs = new ModelInstance[4];
+        for (int i = 0; i < 4; i++) {
+            c.sigs[i] = new ModelInstance(sigModel);
+        }
+        cars.add(c);
+    }
