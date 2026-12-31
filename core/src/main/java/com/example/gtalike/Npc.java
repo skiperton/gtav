@@ -80,7 +80,8 @@ public class Npc {
 
         // паника: рядом несётся машина — бежим от неё
         fleeing = false;
-        for (Car c : g.cars) {
+        for (int i = 0; i < g.cars.size; i++) {
+            Car c = g.cars.get(i);
             if (Math.abs(c.speed) > 4 && c.pos.dst2(pos) < 81) {
                 heading = MathUtils.atan2(pos.x - c.pos.x, pos.z - c.pos.z);
                 speed = 4.5f;
@@ -133,7 +134,8 @@ public class Npc {
         armL.rotation.setFromAxis(Vector3.X, -swing * MathUtils.radiansToDegrees);
         armR.rotation.setFromAxis(Vector3.X, swing * MathUtils.radiansToDegrees);
 
-        for (Car c : g.cars) {
+        for (int i = 0; i < g.cars.size; i++) {
+            Car c = g.cars.get(i);
             if (Math.abs(c.speed) > 2 && c.pos.dst(pos) < 2.2f) {
                 alive = false;
                 if (!c.police) g.hitPedestrian();
