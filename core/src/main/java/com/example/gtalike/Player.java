@@ -16,7 +16,7 @@ public class Player {
             float ox = pos.x, oz = pos.z;
             pos.x += MathUtils.sin(heading) * move * sp * dt;
             pos.z += MathUtils.cos(heading) * move * sp * dt;
-            if (g.isBuildingAt(pos.x, pos.z)) { pos.x = ox; pos.z = oz; }
+            if (g.collides(pos.x, pos.z, 0.6f)) { pos.x = ox; pos.z = oz; }
         }
         g.clampToWorld(pos);
         instance.transform.setTranslation(pos.x, 0, pos.z)
