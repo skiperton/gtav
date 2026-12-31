@@ -16,6 +16,7 @@ public class Npc {
     private boolean fleeing;
     private float phase;
     private float stuck;
+    private float fleeTimer;
 
     // 0 — гуляет по тротуару, 1 — идёт к зебре, 2 — переходит дорогу
     private int state;
@@ -75,6 +76,13 @@ public class Npc {
         }
     }
 
+    // испугать пешехода: он побежит в противоположную сторону
+    public void scareFrom(Vector3 away) {
+        fleeTimer = 6f;
+        speed = 4.5f;
+        heading = MathUtils.atan2(pos.x - away.x, pos.z - away.z);
+    }
+
     public void update(float dt, GtaLikeGame g) {
         if (!alive) return;
 
@@ -88,6 +96,11 @@ public class Npc {
                 fleeing = true;
                 break;
             }
+        }
+
+        if (fleeTimer > 0) {
+            fleeTimer -= dt;
+            fleeing = true;
         }
 
         if (!fleeing) {
@@ -120,6 +133,12 @@ public class Npc {
                     if (stuck > 1.2f) { stuck = 0; pickWanderTarget(); }
                 } else stuck = 0;
             }
+        } else {
+            // убегаем в сторону, куда смотрим
+            float step = speed * dt;
+            float nx = pos.x + MathUtils.sin(heading) * step;
+            float nz = pos.z + MathUtils.cos(heading) * step;
+            if (!g.collides(nx, nz, 0.4f)) { pos.x = nx; pos.z = nz; }
         }
         g.clampToWorld(pos);
 
