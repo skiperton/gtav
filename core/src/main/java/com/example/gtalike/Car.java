@@ -83,7 +83,8 @@ public class Car {
         }
         // и не едет ли впереди другая машина
         if (!blocked) {
-            for (Car c : g.cars) {
+            for (int i = 0; i < g.cars.size; i++) {
+                Car c = g.cars.get(i);
                 if (c == this) continue;
                 if (c.pos.dst(fx, 0, fz) < 4.5f) { blocked = true; break; }
             }
