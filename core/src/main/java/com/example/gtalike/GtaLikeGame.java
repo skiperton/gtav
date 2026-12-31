@@ -1,5 +1,6 @@
 package com.example.gtalike;
 
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -67,6 +68,7 @@ public class GtaLikeGame implements ApplicationListener {
     public int wanted;
     private float wantedTimer;
     private float blinkT; // общий таймер мигания поворотников
+        private String crashText;
     private String message = "Подойди к машине и нажми E или EXIT";
     private float messageTimer = 6;
 
@@ -81,7 +83,23 @@ public class GtaLikeGame implements ApplicationListener {
     private final Vector3 tmp = new Vector3();
 
     @Override
+     @Override
     public void create() {
+        try {
+            safeCreate();
+        } catch (Throwable t) {
+            crashText = trace(t);
+        }
+    }
+
+    private static String trace(Throwable t) {
+        StringBuilder sb = new StringBuilder(t.toString());
+        StackTraceElement[] st = t.getStackTrace();
+        for (int i = 0; i < st.length && i < 18; i++) sb.append('\n').append(st[i]);
+        return sb.toString();
+    }
+
+    private void safeCreate() {
         modelBatch = new ModelBatch();
         environment = new Environment();
         environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.65f, 0.65f, 0.7f, 1f));
@@ -725,7 +743,17 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     @Override
+     @Override
     public void render() {
+        if (crashText != null) { drawCrash(); return; }
+        try {
+            safeRender();
+        } catch (Throwable t) {
+            crashText = trace(t);
+        }
+    }
+
+    private void safeRender() {
         float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
         handleInput();
         update(dt);
@@ -752,7 +780,19 @@ public class GtaLikeGame implements ApplicationListener {
         drawHud();
     }
 
-    private void drawHud() {
+    private void drawCrash() {
+        Gdx.gl.glClearColor(0, 0, 0, 1);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        if (font == null) {
+            hudBatch = new SpriteBatch();
+            font = new BitmapFont();
+            font.getData().setScale(0.9f);
+        }
+        hudBatch.begin();
+        font.draw(hudBatch, crashText, 15, Gdx.graphics.getHeight() - 15,
+                Gdx.graphics.getWidth() - 30, Align.left, true);
+        hudBatch.end();
+    }
         float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
 
@@ -815,6 +855,7 @@ public class GtaLikeGame implements ApplicationListener {
 
     @Override
     public void resize(int width, int height) {
+        if (crashText != null || cam == null) return;
         cam.viewportWidth = width;
         cam.viewportHeight = height;
         cam.update();
