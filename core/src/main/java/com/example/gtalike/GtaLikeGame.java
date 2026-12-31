@@ -34,28 +34,28 @@ public class GtaLikeGame implements ApplicationListener {
     public static final int ROAD_STEP = 4;    // дорога каждый 4-й ряд
     public static final float WORLD = GRID * CELL;
 
-    private final Array<ModelInstance> statics = new Array<>();
-    private final Array<Car> cars = new Array<>();
-    private final Array<Npc> npcs = new Array<>();
-    private final Array<Vector3> pickups = new Array<>();
-    private final Array<ModelInstance> pickupInstances = new Array<>();
+    public final Array<ModelInstance> statics = new Array<>();
+    public final Array<Car> cars = new Array<>();
+    public final Array<Npc> npcs = new Array<>();
+    public final Array<Vector3> pickups = new Array<>();
+    public final Array<ModelInstance> pickupInstances = new Array<>();
 
     private ModelBatch modelBatch;
     private Environment environment;
     private PerspectiveCamera cam;
 
     private Model worldModel, playerModel, carModel, policeModel, npcModel, pickupModel;
-    private final Player player = new Player();
+    public final Player player = new Player();
 
-    private boolean driving;
-    private Car currentCar;
+    public boolean driving;
+    public Car currentCar;
 
     private SpriteBatch hudBatch;
     private ShapeRenderer shapes;
     private BitmapFont font;
 
     private int money;
-    private int wanted;
+    public int wanted;
     private float wantedTimer;
     private String message = "Подойди к машине и нажми E или EXIT";
     private float messageTimer = 6;
@@ -65,7 +65,8 @@ public class GtaLikeGame implements ApplicationListener {
     private final Vector2 joyCenter = new Vector2();
     private final Vector2 joyVec = new Vector2();
     private boolean exitHeld, eHeld;
-    private float turn, move, spin;
+    public float turn, move;
+    private float spin;
     private static final float JOY_R = 120;
     private final Vector3 tmp = new Vector3();
 
