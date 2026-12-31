@@ -20,6 +20,10 @@ jobs:
       - name: Build
         run: gradle :android:assembleDebug
 
+      - name: Check natives in APK
+        run: |
+          unzip -l android/build/outputs/apk/debug/android-debug.apk | grep "\.so"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
