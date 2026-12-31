@@ -25,7 +25,7 @@ public class Player {
         if (Math.abs(turn) > 0.05f) heading += turn * 2.8f * dt;
 
         float sp = 0;
-        if (move > 0.05f) sp = move > 0.85f ? 10f : 7f; // до упора вперёд — спринт
+        if (move > 0.05f) sp = move > 0.85f ? 10f : 7f;
         else if (move < -0.05f) sp = 3.5f;
 
         if (Math.abs(sp) > 0.01f) {
@@ -36,10 +36,10 @@ public class Player {
         }
         g.clampToWorld(pos);
 
-        instance.transform.setTranslation(pos.x, 0, pos.z)
-                .rotate(Vector3.Y, heading * MathUtils.radiansToDegrees);
+        // трансформация строится с нуля каждый кадр — вращение больше не накапливается
+        instance.transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees);
+        instance.transform.setTranslation(pos.x, 0, pos.z);
 
-        // анимация шага
         phase += sp * dt * 2.0f;
         float swing = MathUtils.sin(phase) * 0.55f;
         if (legL != null) {
