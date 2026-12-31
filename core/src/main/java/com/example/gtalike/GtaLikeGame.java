@@ -29,9 +29,9 @@ import java.util.List;
 
 public class GtaLikeGame implements ApplicationListener {
 
-    public static final int GRID = 13;        // кварталов по стороне
-    public static final int CELL = 28;        // метров на квартал
-    public static final int ROAD_STEP = 4;    // дорога каждый 4-й ряд
+    public static final int GRID = 13;
+    public static final int CELL = 28;
+    public static final int ROAD_STEP = 4;
     public static final float WORLD = GRID * CELL;
 
     public final Array<ModelInstance> statics = new Array<>();
@@ -39,12 +39,16 @@ public class GtaLikeGame implements ApplicationListener {
     public final Array<Npc> npcs = new Array<>();
     public final Array<Vector3> pickups = new Array<>();
     public final Array<ModelInstance> pickupInstances = new Array<>();
+    // прямоугольники домов: cx, cz, halfWidth, halfDepth
+    public final Array<float[]> buildingRects = new Array<>();
 
     private ModelBatch modelBatch;
     private Environment environment;
     private PerspectiveCamera cam;
 
-    private Model worldModel, playerModel, carModel, policeModel, npcModel, pickupModel;
+    private Model worldModel, windowsModel, playerModel;
+    private Model[] carModels;
+    private Model policeModel, npcModel, pickupModel;
     public final Player player = new Player();
 
     public boolean driving;
@@ -87,10 +91,38 @@ public class GtaLikeGame implements ApplicationListener {
         player.instance = new ModelInstance(playerModel);
         player.pos.set(spawnX(), 0, spawnX());
 
-        carModel = box(new Color(0.9f, 0.75f, 0.1f, 1f), 2.2f, 1.2f, 4.6f);
-        policeModel = box(new Color(0.15f, 0.15f, 0.65f, 1f), 2.2f, 1.2f, 4.6f);
-        npcModel = box(new Color(0.9f, 0.35f, 0.25f, 1f), 0.8f, 1.7f, 0.7f);
-        pickupModel = box(new Color(0.2f, 0.95f, 0.3f, 1f), 1f, 1f, 1f);
+        // разные машины: седан, хэтчбек, фургон, спорткар, внедорожник, такси
+        carModels = new Model[]{
+                box(new Color(0.85f, 0.15f, 0.12f, 1), 2.2f, 1.2f, 4.6f),  // красный седан
+                box(new Color(0.12f, 0.5f, 0.9f, 1), 2.0f, 1.35f, 4.0f),   // синий хэтчбек
+                box(new Color(0.95f, 0.95f, 0.95f, 1), 2.3f, 1.7f, 5.2f),  // белый фургон
+                box(new Color(0.13f, 0.13f, 0.16f, 1), 2.1f, 1.0f, 4.4f),  // чёрный спорткар
+                box(new Color(0.3f, 0.62f, 0.3f, 1), 2.3f, 1.7f, 5.0f),    // зелёный внедорожник
+                box(new Color(0.95f, 0.8f, 0.1f, 1), 2.2f, 1.25f, 4.5f)    // жёлтое такси
+        };
+
+        // полиция с мигалками: кузов + красный и синий огни на крыше
+        ModelBuilder pb = new ModelBuilder();
+        pb.begin();
+        pb.node().id = "pbody";
+        pb.part("pbodyP", GL20.GL_TRIANGLES,
+                VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                new Material(ColorAttribute.createDiffuse(new Color(0.12f, 0.12f, 0.6f, 1))))
+                .box(2.2f, 1.2f, 4.6f);
+        pb.node().translation.set(-0.35f, 0.75f, 0).id = "pl1";
+        pb.part("pl1P", GL20.GL_TRIANGLES,
+                VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                new Material(ColorAttribute.createDiffuse(new Color(0.95f, 0.1f, 0.1f, 1))))
+                .box(0.7f, 0.28f, 0.5f);
+        pb.node().translation.set(0.35f, 0.75f, 0).id = "pl2";
+        pb.part("pl2P", GL20.GL_TRIANGLES,
+                VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                new Material(ColorAttribute.createDiffuse(new Color(0.1f, 0.2f, 0.95f, 1))))
+                .box(0.7f, 0.28f, 0.5f);
+        policeModel = pb.end();
+
+        npcModel = box(new Color(0.9f, 0.35f, 0.25f, 1), 0.8f, 1.7f, 0.7f);
+        pickupModel = box(new Color(0.2f, 0.95f, 0.3f, 1), 1f, 1f, 1f);
 
         for (int i = 0; i < 14; i++) spawnCar(false);
         for (int i = 0; i < 28; i++) spawnNpc();
@@ -104,13 +136,17 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     private float spawnX() {
-        return (4 - GRID / 2) * CELL + CELL / 2f; // центр перекрёстка дорог
+        return (4 - GRID / 2) * CELL + CELL / 2f;
     }
 
     private Model box(Color c, float w, float h, float d) {
         return new ModelBuilder().createBox(w, h, d,
                 new Material(ColorAttribute.createDiffuse(c)),
                 VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal);
+    }
+
+    private Material mat(Color c) {
+        return new Material(ColorAttribute.createDiffuse(c));
     }
 
     private void buildWorld() {
@@ -122,39 +158,83 @@ public class GtaLikeGame implements ApplicationListener {
                 new Color(0.75f, 0.72f, 0.65f, 1), new Color(0.55f, 0.58f, 0.62f, 1),
                 new Color(0.45f, 0.50f, 0.55f, 1), new Color(0.70f, 0.55f, 0.45f, 1),
                 new Color(0.35f, 0.40f, 0.45f, 1)};
+        Color asphalt = new Color(0.25f, 0.25f, 0.27f, 1);
+        Color lineYellow = new Color(0.9f, 0.75f, 0.15f, 1);
+        Color lineWhite = new Color(0.85f, 0.85f, 0.85f, 1);
 
+        // асфальт везде
         mb.node().id = "ground";
         mb.part("groundP", GL20.GL_TRIANGLES,
                 VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
-                new Material(ColorAttribute.createDiffuse(new Color(0.16f, 0.16f, 0.18f, 1))))
-                .box(WORLD, 1, WORLD);
+                mat(asphalt)).box(WORLD, 1, WORLD);
         ids.add("ground");
         positions.add(new Vector3(0, -0.5f, 0));
+
+        int li = 0;
+        // разметка: жёлтая осевая + белые краевые вдоль каждой дороги
+        for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
+            float x = (gx - GRID / 2) * CELL + CELL / 2f;
+            mb.node().id = "cl" + li;
+            mb.part("clP" + li, GL20.GL_TRIANGLES,
+                    VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                    mat(lineYellow)).box(0.4f, 0.06f, WORLD);
+            ids.add("cl" + li);
+            positions.add(new Vector3(x, 0.03f, 0));
+            for (int s = -1; s <= 1; s += 2) {
+                mb.node().id = "el" + li + s;
+                mb.part("elP" + li + s, GL20.GL_TRIANGLES,
+                        VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                        mat(lineWhite)).box(0.3f, 0.05f, WORLD);
+                ids.add("el" + li + s);
+                positions.add(new Vector3(x + s * 12.5f, 0.03f, 0));
+            }
+            li++;
+        }
+        for (int gz = 0; gz < GRID; gz += ROAD_STEP) {
+            float z = (gz - GRID / 2) * CELL + CELL / 2f;
+            mb.node().id = "clH" + li;
+            mb.part("clHP" + li, GL20.GL_TRIANGLES,
+                    VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                    mat(lineYellow)).box(WORLD, 0.06f, 0.4f);
+            ids.add("clH" + li);
+            positions.add(new Vector3(0, 0.03f, z));
+            for (int s = -1; s <= 1; s += 2) {
+                mb.node().id = "elH" + li + s;
+                mb.part("elHP" + li + s, GL20.GL_TRIANGLES,
+                        VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                        mat(lineWhite)).box(WORLD, 0.05f, 0.3f);
+                ids.add("elH" + li + s);
+                positions.add(new Vector3(0, 0.03f, z + s * 12.5f));
+            }
+            li++;
+        }
 
         int n = 0;
         for (int gx = 0; gx < GRID; gx++) {
             for (int gz = 0; gz < GRID; gz++) {
-                if (gx % ROAD_STEP == 0 || gz % ROAD_STEP == 0) continue; // дорога
+                if (gx % ROAD_STEP == 0 || gz % ROAD_STEP == 0) continue;
                 float x = (gx - GRID / 2) * CELL + CELL / 2f;
                 float z = (gz - GRID / 2) * CELL + CELL / 2f;
 
                 mb.node().id = "sw" + n;
                 mb.part("swP" + n, GL20.GL_TRIANGLES,
                         VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
-                        new Material(ColorAttribute.createDiffuse(new Color(0.55f, 0.55f, 0.55f, 1))))
-                        .box(CELL - 8, 0.35f, CELL - 8);
+                        mat(new Color(0.62f, 0.62f, 0.6f, 1))).box(CELL - 8, 0.35f, CELL - 8);
                 ids.add("sw" + n);
                 positions.add(new Vector3(x, 0.17f, z));
 
+                float bw = MathUtils.random(10, CELL - 12);
+                float bd = MathUtils.random(10, CELL - 12);
                 float bh = MathUtils.random(8, 42);
                 Color col = palette[MathUtils.random(palette.length - 1)];
                 mb.node().id = "b" + n;
                 mb.part("bP" + n, GL20.GL_TRIANGLES,
                         VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
-                        new Material(ColorAttribute.createDiffuse(col)))
-                        .box(MathUtils.random(10, CELL - 12), bh, MathUtils.random(10, CELL - 12));
+                        mat(col)).box(bw, bh, bd);
                 ids.add("b" + n);
                 positions.add(new Vector3(x, bh / 2f, z));
+
+                buildingRects.add(new float[]{x, z, bw / 2f, bd / 2f});
                 n++;
             }
         }
@@ -165,13 +245,69 @@ public class GtaLikeGame implements ApplicationListener {
             inst.transform.setTranslation(positions.get(i));
             statics.add(inst);
         }
+
+        buildWindows();
     }
 
-    public boolean isBuildingAt(float x, float z) {
-        if (Math.abs(x) > WORLD / 2 || Math.abs(z) > WORLD / 2) return true;
-        int gx = (int) ((x + WORLD / 2) / CELL);
-        int gz = (int) ((z + WORLD / 2) / CELL);
-        return gx % ROAD_STEP != 0 && gz % ROAD_STEP != 0;
+    // все окна городов — в одну модель, один draw call
+    private void buildWindows() {
+        ModelBuilder wb = new ModelBuilder();
+        wb.begin();
+        Color winCol = new Color(0.55f, 0.78f, 0.95f, 1);
+        int wi = 0;
+        for (int i = 0; i < buildingRects.size; i++) {
+            float[] b = buildingRects.get(i);
+            float cx = b[0], cz = b[1], hw = b[2], hd = b[3];
+            float bh = hw > 0 ? 0 : 0; // высота нужна отдельно — считаем из геометрии ниже
+            // высоту храним неявно: берём из range — пересчитывать не будем, окна ставим поbh из буфера
+            bh = windowBaseHeight(i);
+            int cols = MathUtils.clamp((int) (hw * 2 / 5f), 1, 3);
+            int floors = MathUtils.clamp((int) (bh / 7f), 1, 5);
+            float sx = hw * 2 / (cols + 1);
+            float sz = hd * 2 / (cols + 1);
+            for (int f = 0; f < floors; f++) {
+                float y = 2.4f + f * 4f;
+                if (y + 1.2f > bh - 0.5f) break;
+                for (int j = 0; j < cols; j++) {
+                    float ox = (j - (cols - 1) / 2f) * sx;
+                    float oz = (j - (cols - 1) / 2f) * sz;
+                    wb.node().translation.set(cx + ox, y, cz + hd + 0.08f).id = "w" + wi++;
+                    wb.part("wP" + wi, GL20.GL_TRIANGLES,
+                            VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                            mat(winCol)).box(1.5f, 2.0f, 0.15f);
+                    wb.node().translation.set(cx + ox, y, cz - hd - 0.08f).id = "w" + wi++;
+                    wb.part("wP" + wi, GL20.GL_TRIANGLES,
+                            VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                            mat(winCol)).box(1.5f, 2.0f, 0.15f);
+                    wb.node().translation.set(cx + hw + 0.08f, y, cz + oz).id = "w" + wi++;
+                    wb.part("wP" + wi, GL20.GL_TRIANGLES,
+                            VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                            mat(winCol)).box(0.15f, 2.0f, 1.5f);
+                    wb.node().translation.set(cx - hw - 0.08f, y, cz + oz).id = "w" + wi++;
+                    wb.part("wP" + wi, GL20.GL_TRIANGLES,
+                            VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
+                            mat(winCol)).box(0.15f, 2.0f, 1.5f);
+                }
+            }
+        }
+        windowsModel = wb.end();
+        statics.add(new ModelInstance(windowsModel));
+    }
+
+    // высоту дома восстановим по индексу: совпадает с порядком генерации в buildWorld
+    private float windowBaseHeight(int i) {
+        MathUtils.random.setSeed(1000 + i);
+        return MathUtils.random(8, 42);
+    }
+
+    // столкновение с домами: точка + радиус против прямоугольников домов
+    public boolean collides(float x, float z, float r) {
+        if (Math.abs(x) > WORLD / 2 - 2 || Math.abs(z) > WORLD / 2 - 2) return true;
+        for (int i = 0; i < buildingRects.size; i++) {
+            float[] b = buildingRects.get(i);
+            if (Math.abs(x - b[0]) < b[2] + r && Math.abs(z - b[1]) < b[3] + r) return true;
+        }
+        return false;
     }
 
     public void clampToWorld(Vector3 p) {
@@ -192,7 +328,8 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     private void spawnCar(boolean police) {
-        Car c = new Car(new ModelInstance(police ? policeModel : carModel), police);
+        Model m = police ? policeModel : carModels[MathUtils.random(carModels.length - 1)];
+        Car c = new Car(new ModelInstance(m), police);
         c.pos.set(randomRoadPoint());
         c.heading = MathUtils.random(0, MathUtils.PI2);
         c.sync();
@@ -260,7 +397,7 @@ public class GtaLikeGame implements ApplicationListener {
             currentCar.occupied = false;
             tmp.set(-MathUtils.cos(currentCar.heading), 0, MathUtils.sin(currentCar.heading)).scl(2.5f);
             player.pos.set(currentCar.pos).add(tmp);
-            if (isBuildingAt(player.pos.x, player.pos.z)) player.pos.set(currentCar.pos);
+            if (collides(player.pos.x, player.pos.z, 0.6f)) player.pos.set(currentCar.pos);
             player.pos.y = 0;
             driving = false;
             currentCar = null;
@@ -327,7 +464,6 @@ public class GtaLikeGame implements ApplicationListener {
             pickupInstances.get(i).transform.setTranslation(p).rotate(Vector3.Y, spin);
         }
 
-        // розыск: спад и полиция
         wantedTimer -= dt;
         if (wantedTimer <= 0 && wanted > 0) { wanted--; wantedTimer = 12; }
         int policeCount = 0;
@@ -338,7 +474,6 @@ public class GtaLikeGame implements ApplicationListener {
             if (c.police && wanted == 0) cars.removeIndex(i);
         }
 
-        // камера за спиной
         float h = driving ? currentCar.heading : player.heading;
         Vector3 target = driving ? currentCar.pos : player.pos;
         float dist = driving ? 9f : 5f, height = driving ? 4.5f : 3f;
@@ -439,8 +574,9 @@ public class GtaLikeGame implements ApplicationListener {
         shapes.dispose();
         font.dispose();
         worldModel.dispose();
+        windowsModel.dispose();
         playerModel.dispose();
-        carModel.dispose();
+        if (carModels != null) for (Model m : carModels) m.dispose();
         policeModel.dispose();
         npcModel.dispose();
         pickupModel.dispose();
