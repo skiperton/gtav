@@ -59,8 +59,8 @@ public class GtaLikeGame implements ApplicationListener {
     private ModelBatch modelBatch;
     private Environment environment;
     private PerspectiveCamera cam;
-
-    private Model worldModel, windowsModel, markingModel;
+    private Model worldModel, windowsModel;
+    private final Array<Model> markingModels = new Array<>();
     private Model[] carModels;
     private Model[] humanoidModels;
     private Model policeModel, truckModel, motoModel, scooterModel, sigModel, pickupModel;
@@ -476,24 +476,19 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
-        // разметка сегментами между перекрёстками: на перекрёстках линий нет.
-        // Вся разметка — две модели (жёлтая и белая), по одному draw call на цвет
-        ModelBuilder mk = new ModelBuilder();
-        mk.begin();
-        MeshPartBuilder yb = mk.part("markY", GL20.GL_TRIANGLES, ATTR, mat(lineYellow));
-        MeshPartBuilder markW = mk.part("markW", GL20.GL_TRIANGLES, ATTR, mat(lineWhite));
+         // разметка и зебры: собираем прямоугольники списком, строим кусками —
+        // один меш не может держать больше 65535 вершин
+        java.util.ArrayList<float[]> marksY = new java.util.ArrayList<>();
+        java.util.ArrayList<float[]> marksW = new java.util.ArrayList<>();
 
         for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
             float rx = cellCenter(gx);
             for (int gz = 0; gz < GRID; gz++) {
                 if (gz % ROAD_STEP == 0) continue; // перекрёсток — без разметки
                 float cz2 = cellCenter(gz);
-                yb.setVertexTransform(new Matrix4().translate(rx, 0.03f, cz2));
-                yb.box(0.4f, 0.06f, CELL);
-                for (int s = -1; s <= 1; s += 2) {
-                    markW.setVertexTransform(new Matrix4().translate(rx + s * 12.5f, 0.035f, cz2));
-                    markW.box(0.3f, 0.05f, CELL);
-                }
+                marksY.add(new float[]{rx, 0.03f, cz2, 0.4f, 0.06f, CELL});
+                for (int s = -1; s <= 1; s += 2)
+                    marksW.add(new float[]{rx + s * 12.5f, 0.035f, cz2, 0.3f, 0.05f, CELL});
             }
         }
         for (int gz = 0; gz < GRID; gz += ROAD_STEP) {
@@ -501,14 +496,25 @@ public class GtaLikeGame implements ApplicationListener {
             for (int gx = 0; gx < GRID; gx++) {
                 if (gx % ROAD_STEP == 0) continue;
                 float cx2 = cellCenter(gx);
-                yb.setVertexTransform(new Matrix4().translate(cx2, 0.03f, rz));
-                yb.box(CELL, 0.06f, 0.4f);
-                for (int s = -1; s <= 1; s += 2) {
-                    markW.setVertexTransform(new Matrix4().translate(cx2, 0.035f, rz + s * 12.5f));
-                    markW.box(CELL, 0.05f, 0.3f);
-                }
+                marksY.add(new float[]{cx2, 0.03f, rz, CELL, 0.06f, 0.4f});
+                for (int s = -1; s <= 1; s += 2)
+                    marksW.add(new float[]{cx2, 0.035f, rz + s * 12.5f, CELL, 0.05f, 0.3f});
             }
         }
+        // зебры: белые полосы поперёк проезжей части
+        for (float[] z : zebras) {
+            if (z[2] == 0) {
+                for (float x = z[0] - 10; x <= z[0] + 10.01f; x += 2f)
+                    marksW.add(new float[]{x, 0.035f, z[1], 0.8f, 0.05f, 2.6f});
+            } else {
+                for (float zo = z[1] - 10; zo <= z[1] + 10.01f; zo += 2f)
+                    marksW.add(new float[]{z[0], 0.035f, zo, 2.6f, 0.05f, 0.8f});
+            }
+        }
+
+        buildMarking(marksY, mat(lineYellow));
+        buildMarking(marksW, mat(lineWhite));
+
         // зебры: белые полосы поперёк проезжей части
         for (float[] z : zebras) {
             if (z[2] == 0) {
@@ -585,6 +591,24 @@ public class GtaLikeGame implements ApplicationListener {
         }
 
         buildWindows();
+    }
+    // строит разметку несколькими моделями: в один меш влезает около 2700 боксов
+    private void buildMarking(java.util.ArrayList<float[]> boxes, Material m) {
+        int CHUNK = 2000;
+        for (int start = 0; start < boxes.size; start += CHUNK) {
+            int end = Math.min(boxes.size, start + CHUNK);
+            ModelBuilder b = new ModelBuilder();
+            b.begin();
+            MeshPartBuilder p = b.part("mark", GL20.GL_TRIANGLES, ATTR, m);
+            for (int i = start; i < end; i++) {
+                float[] r = boxes.get(i);
+                p.setVertexTransform(new Matrix4().translate(r[0], r[1], r[2]));
+                p.box(r[3], r[4], r[5]);
+            }
+            Model mm = b.end();
+            markingModels.add(mm);
+            statics.add(new ModelInstance(mm));
+        }
     }
 
     // окна города — в одну модель, один draw call; плотность снижена, мир стал большим
@@ -1249,7 +1273,7 @@ public class GtaLikeGame implements ApplicationListener {
         font.dispose();
         worldModel.dispose();
         windowsModel.dispose();
-        markingModel.dispose();
+        for (Model m : markingModels) m.dispose();
         if (carModels != null) for (Model m : carModels) m.dispose();
         if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
         policeModel.dispose();
