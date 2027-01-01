@@ -8,6 +8,7 @@ public class Animal {
     public final ModelInstance instance;
     public final Vector3 pos = new Vector3();
     public boolean down;
+    public float size = 1f; // масштаб модели, задаёт GtaLikeGame при создании
     private boolean dead;
     private float downT;
     private float heading, speed, changeTimer;
@@ -20,7 +21,7 @@ public class Animal {
         this.instance = instance;
         this.speed = speed;
         heading = MathUtils.random(MathUtils.PI2);
-        changeTimer = Math.random() < 0.5 ? MathUtils.random(1, 4) : MathUtils.random(1, 4);
+        changeTimer = MathUtils.random(1, 4);
         sync();
     }
 
@@ -65,22 +66,23 @@ public class Animal {
     // лапы: диагональные пары шагают в противофазе, частота от скорости
     private void animateLegs() {
         if (legs == null) return;
-        legPhase += speed * 2.6f * 0.016f; // частота шага от скорости бега
+        legPhase += speed * 2.6f * 0.016f;
+        float s = size;
         float fx = MathUtils.sin(heading), fz = MathUtils.cos(heading);
         float rx = fz, rz = -fx;
         for (int i = 0; i < legs.length; i++) {
             if (legs[i] == null) continue;
-            float swing = MathUtils.sin(legPhase + (i % 2 == 0 ? 0 : MathUtils.PI)) * 0.55f;
-            float cs = MathUtils.cos(swing), sn = MathUtils.sin(swing);
-            // смещения должны совпадать с теми, которыми лапы ставились при сборке модели
-            float lx = (i == 0 || i == 2) ? -0.12f : 0.12f;
-            float lz = (i < 2) ? 0.22f : -0.22f;
+            // пары 0/3 и 1/2 в противофазе: в сборке лапы идут
+            // левая задняя, левая передняя, правая задняя, правая передняя
+            float swing = MathUtils.sin(legPhase + (i == 0 || i == 3 ? 0 : MathUtils.PI)) * 0.5f;
+            float cs = MathUtils.cos(swing);
+            float lx = (i == 0 || i == 2) ? -0.3f * s : 0.3f * s;
+            float lz = (i == 0 || i == 1) ? 0.55f * s : -0.55f * s;
             float x = pos.x + rx * lx + fx * lz;
             float z = pos.z + rz * lx + fz * lz;
-            float y = pos.y + 0.4f - 0.2f * cs;
             legs[i].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
                     .rotate(Vector3.X, swing * MathUtils.radiansToDegrees)
-                    .setTranslation(x, y, z);
+                    .setTranslation(x, pos.y + 0.2f * s + 0.12f * s * (1 - cs), z);
         }
     }
 
