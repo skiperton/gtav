@@ -12,11 +12,15 @@ public class Animal {
     private float downT;
     private float heading, speed, changeTimer;
 
+    // лапы, собирает GtaLikeGame при создании зверя (может быть null — тогда без анимации)
+    public ModelInstance[] legs;
+    private float legPhase;
+
     public Animal(ModelInstance instance, float speed) {
         this.instance = instance;
         this.speed = speed;
         heading = MathUtils.random(MathUtils.PI2);
-        changeTimer = MathUtils.random(1, 4);
+        changeTimer = Math.random() < 0.5 ? MathUtils.random(1, 4) : MathUtils.random(1, 4);
         sync();
     }
 
@@ -36,6 +40,7 @@ public class Animal {
 
     public void update(float dt, GtaLikeGame g) {
         if (down) {
+            // лежит: лапы замирают вместе с телом
             if (!dead) {
                 downT -= dt;
                 if (downT <= 0) { down = false; sync(); }
@@ -54,6 +59,29 @@ public class Animal {
         g.clampToWorld(pos);
         pos.y = g.groundY(pos.x, pos.z);
         sync();
+        animateLegs();
+    }
+
+    // лапы: диагональные пары шагают в противофазе, частота от скорости
+    private void animateLegs() {
+        if (legs == null) return;
+        legPhase += speed * 2.6f * 0.016f; // частота шага от скорости бега
+        float fx = MathUtils.sin(heading), fz = MathUtils.cos(heading);
+        float rx = fz, rz = -fx;
+        for (int i = 0; i < legs.length; i++) {
+            if (legs[i] == null) continue;
+            float swing = MathUtils.sin(legPhase + (i % 2 == 0 ? 0 : MathUtils.PI)) * 0.55f;
+            float cs = MathUtils.cos(swing), sn = MathUtils.sin(swing);
+            // смещения должны совпадать с теми, которыми лапы ставились при сборке модели
+            float lx = (i == 0 || i == 2) ? -0.12f : 0.12f;
+            float lz = (i < 2) ? 0.22f : -0.22f;
+            float x = pos.x + rx * lx + fx * lz;
+            float z = pos.z + rz * lx + fz * lz;
+            float y = pos.y + 0.4f - 0.2f * cs;
+            legs[i].transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees)
+                    .rotate(Vector3.X, swing * MathUtils.radiansToDegrees)
+                    .setTranslation(x, y, z);
+        }
     }
 
     private void sync() {
