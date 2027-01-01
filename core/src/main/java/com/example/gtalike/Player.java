@@ -22,7 +22,9 @@ public class Player {
     }
 
     public void walk(float dt, float turn, float move, GtaLikeGame g) {
-        if (Math.abs(turn) > 0.05f) heading += turn * 2.8f * dt;
+        // джойстик вправо (turn > 0) — поворот вправо на экране: heading уменьшается,
+        // знак тот же, что у руля машины (heading -= steer)
+        if (Math.abs(turn) > 0.05f) heading -= turn * 2.8f * dt;
 
         float sp = 0;
         if (move > 0.05f) sp = move > 0.85f ? 10f : 7f;
