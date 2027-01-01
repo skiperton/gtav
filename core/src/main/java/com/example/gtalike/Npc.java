@@ -84,7 +84,7 @@ public class Npc {
             heading = MathUtils.atan2(dx, dz);
             speed = 4.5f;
         } else {
-            speed = 1.2f * speedMul;
+            speed = 1.6f * speedMul; // обычная ходьба побыстрее
             changeTimer -= dt;
             if (changeTimer <= 0) {
                 heading = MathUtils.random(MathUtils.PI2);
