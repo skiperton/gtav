@@ -9,6 +9,9 @@ public class Npc {
     public final Vector3 pos = new Vector3();
     public boolean alive = true;
 
+    // некоторые прохожие просто стоят и крутятся вокруг себя
+    public boolean spinner;
+
     // у каждого прохожего своя скорость ходьбы
     public float speedMul = 1f;
 
@@ -66,6 +69,13 @@ public class Npc {
                 }
             }
             return; // лежит — никуда не идёт
+        }
+
+        // вертуны: стоят на месте и крутятся вокруг своей оси
+        if (spinner) {
+            heading += 5f * dt;
+            sync();
+            return;
         }
 
         // паника: рядом быстрая машина — бежим от неё
