@@ -9,6 +9,8 @@ public class Car {
     // поворотники: 0 — лев. передний, 1 — лев. задний, 2 — прав. передний, 3 — прав. задний
     public ModelInstance[] sigs = new ModelInstance[4];
     public final boolean[] sigOn = new boolean[4];
+    // фары: две пластины-«луча», видны вечером и ночью
+    public ModelInstance[] glows;
     // водитель-ИИ на мотоцикле или самокате
     public ModelInstance rider;
 
