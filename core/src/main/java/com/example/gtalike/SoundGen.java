@@ -31,7 +31,7 @@ public final class SoundGen {
         put(data, 36, "data");
         intLen(data, 40, pcm.length);
         System.arraycopy(pcm, 0, data, 44, pcm.length);
-        Gdx.files.local(name).write(data, false);
+        Gdx.files.local(name).writeBytes(data, false);
     }
 
     private static void intLen(byte[] b, int off, int v) {
