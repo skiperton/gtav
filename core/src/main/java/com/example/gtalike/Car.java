@@ -29,7 +29,7 @@ public class Car {
         this.police = police;
     }
 
-    // ручное вождение (игрок)
+    // ручное вождение (игрок): тротуары не запрещены — как в GTA, паркуйся где хочешь
     public void drive(float dt, float steer, float throttle, GtaLikeGame g) {
         if (throttle > 0.05f) speed += 14 * throttle * dt;
         else if (throttle < -0.05f) speed -= 14 * dt;
@@ -65,6 +65,25 @@ public class Car {
         }
     }
 
+    // ближайшая осевая линия дороги — та же формула, что groundY в GtaLikeGame
+    private static float nearestRoad(float v) {
+        float off = (GtaLikeGame.GRID / 2f) * GtaLikeGame.CELL - GtaLikeGame.CELL / 2f;
+        return Math.round((v + off) / GtaLikeGame.CELL) * GtaLikeGame.CELL - off;
+    }
+
+    // плавное удержание в своей полосе: машина сама подруливает к осевой линии
+    private void laneKeep(float dt) {
+        if (turning) return; // в повороте едем по targetHeading
+        float lane = 6;
+        if (dir == 0 || dir == 2) {
+            float targetX = nearestRoad(pos.x) + (dir == 0 ? -lane : lane);
+            pos.x += (targetX - pos.x) * Math.min(1, 3f * dt);
+        } else {
+            float targetZ = nearestRoad(pos.z) + (dir == 1 ? lane : -lane);
+            pos.z += (targetZ - pos.z) * Math.min(1, 3f * dt);
+        }
+    }
+
     // ИИ-движение по дорогам: полосы, перекрёстки с поворотами, поворотники, пешеходы
     public void traffic(float dt, GtaLikeGame g) {
         float cruise = truck ? 7 : (moto ? 11 : 9);
@@ -77,7 +96,8 @@ public class Car {
 
         if (!g.driving && g.player.pos.dst(fx, 0, fz) < 3f) blocked = true;
         if (!blocked) {
-            for (Npc n : g.npcs) {
+            for (int i = 0; i < g.npcs.size; i++) {
+                Npc n = g.npcs.get(i);
                 if (n.alive && n.pos.dst(fx, 0, fz) < 2.6f) { blocked = true; break; }
             }
         }
@@ -93,15 +113,16 @@ public class Car {
         if (blocked) speed = Math.max(0, speed - 20 * dt);
         else speed = Math.min(cruise, speed + 10 * dt);
 
-        // у перекрёстка: прямо или поворот (с поворотником)
+        // у перекрёстка: прямо или поворот (с поворотником); перед ним притормаживаем
         int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         boolean crossCell = cxi % GtaLikeGame.ROAD_STEP == 0 && czi % GtaLikeGame.ROAD_STEP == 0;
+        float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+        float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
+        float along = (dir == 0 || dir == 2) ? (cz - pos.z) : (cx - pos.x);
 
         if (crossCell && !turning) {
-            float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
-            float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
-            float along = (dir == 0 || dir == 2) ? (cz - pos.z) : (cx - pos.x);
+            if (Math.abs(along) < 6) cruise = Math.min(cruise, 6);
             if (Math.abs(along) < 2.5f) {
                 float r = MathUtils.random();
                 if (r > 0.7f) {
@@ -125,15 +146,16 @@ public class Car {
                 heading = targetHeading;
                 turning = false;
                 signalTimer = 0.8f; // сигнал гаснет не сразу
-                // встаём в свою полосу
-                snapToLane(g);
             }
         }
+
+        laneKeep(dt);
 
         prev.set(pos);
         pos.x += MathUtils.sin(heading) * speed * dt;
         pos.z += MathUtils.cos(heading) * speed * dt;
-        if (g.collides(pos.x, pos.z, 1.5f)) {
+        // тротуары для ИИ закрыты: заехал — откат назад и стоп
+        if (g.groundY(pos.x, pos.z) > 0.05f || g.collides(pos.x, pos.z, 1.5f)) {
             pos.set(prev);
             speed *= -0.3f;
         }
@@ -141,21 +163,7 @@ public class Car {
         sync();
     }
 
-    // выравнивание в полосу после поворота
-    private void snapToLane(GtaLikeGame g) {
-        float lane = 6;
-        int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
-        int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
-        if (dir == 0 || dir == 2) {
-            float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
-            pos.x = cx + (dir == 0 ? -lane : lane);
-        } else {
-            float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
-            pos.z = cz + (dir == 1 ? lane : -lane);
-        }
-    }
-
-    // погоня полиции (как раньше, но без полос)
+    // погоня полиции
     public void chase(float dt, GtaLikeGame g) {
         Vector3 t = g.driving ? g.currentCar.pos : g.player.pos;
         float dx = t.x - pos.x, dz = t.z - pos.z;
