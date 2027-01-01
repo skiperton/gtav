@@ -795,6 +795,7 @@ public class GtaLikeGame implements ApplicationListener {
     private void buildWindows() {
         java.util.ArrayList<float[]> wins = new java.util.ArrayList<>();
         java.util.ArrayList<float[]> doors = new java.util.ArrayList<>();
+        java.util.ArrayList<float[]> litWins = new java.util.ArrayList<>();
         for (int i = 0; i < buildingRects.size; i++) {
             float[] b = buildingRects.get(i);
             if (b[4] <= 2) continue;
@@ -809,17 +810,45 @@ public class GtaLikeGame implements ApplicationListener {
                 for (int j = 0; j < cols; j++) {
                     float ox = (j - (cols - 1) / 2f) * sx;
                     float oz = (j - (cols - 1) / 2f) * sz;
-                    wins.add(new float[]{cx + ox, y, cz + hd + 0.08f, 1.5f, 2.0f, 0.15f});
-                    wins.add(new float[]{cx + ox, y, cz - hd - 0.08f, 1.5f, 2.0f, 0.15f});
-                    wins.add(new float[]{cx + hw + 0.08f, y, cz + oz, 0.15f, 2.0f, 1.5f});
-                    wins.add(new float[]{cx - hw - 0.08f, y, cz + oz, 0.15f, 2.0f, 1.5f});
+                    boolean lit = MathUtils.random() < 0.35f;
+                    float ws = lit ? 1.7f : 1.5f, hs = lit ? 2.2f : 2.0f;
+                    wins.add(new float[]{cx + ox, y, cz + hd + 0.08f, ws, hs, 0.15f});
+                    wins.add(new float[]{cx + ox, y, cz - hd - 0.08f, ws, hs, 0.15f});
+                    wins.add(new float[]{cx + hw + 0.08f, y, cz + oz, 0.15f, hs, ws});
+                    wins.add(new float[]{cx - hw - 0.08f, y, cz + oz, 0.15f, hs, ws});
+                    if (lit) {
+                        litWins.add(new float[]{cx + ox, y, cz + hd + 0.09f, ws, hs, 0.14f});
+                        litWins.add(new float[]{cx + ox, y, cz - hd - 0.09f, ws, hs, 0.14f});
+                        litWins.add(new float[]{cx + hw + 0.09f, y, cz + oz, 0.14f, hs, ws});
+                        litWins.add(new float[]{cx - hw - 0.09f, y, cz + oz, 0.14f, hs, ws});
+                    }
                 }
             }
+
             doors.add(new float[]{cx, 1.45f, cz + hd + 0.06f, 1.4f, 2.2f, 0.12f});
         }
         buildMarking(wins, mat(new Color(0.55f, 0.78f, 0.95f, 1)));
         buildMarking(doors, mat(new Color(0.25f, 0.18f, 0.12f, 1)));
+        buildLitWindows(litWins, mat(new Color(1f, 0.85f, 0.35f, 1)));
+            // светящиеся окна строим отдельными моделями — они рисуются только ночью
+    private void buildLitWindows(java.util.ArrayList<float[]> boxes, Material m) {
+        int CHUNK = 2000;
+        for (int start = 0; start < boxes.size(); start += CHUNK) {
+            int end = Math.min(boxes.size(), start + CHUNK);
+            ModelBuilder b = new ModelBuilder();
+            b.begin();
+            MeshPartBuilder p = b.part("litwin", GL20.GL_TRIANGLES, ATTR, m);
+            for (int i = start; i < end; i++) {
+                float[] r = boxes.get(i);
+                p.setVertexTransform(new Matrix4().translate(r[0], r[1], r[2]));
+                p.box(r[3], r[4], r[5]);
+            }
+            Model mm = b.end();
+            litWinModels.add(mm);
+            litWinInstances.add(new ModelInstance(mm));
+        }
     }
+}
 
     // природа вокруг города: море, пляж, лес, пальмы, чайки
     private void buildNature() {
@@ -950,6 +979,9 @@ public class GtaLikeGame implements ApplicationListener {
     // солнце и луна: круглые, едут с запада (-X) на восток (+X)
     private Model sunModel, moonModel;
      private Model headGlowModel;           // «луч» фар — ярко-жёлтая пластина перед машиной
+     // светящиеся окна: отдельные модели, рисуем только в темноте
+    private final Array<Model> litWinModels = new Array<>();
+    private final Array<ModelInstance> litWinInstances = new Array<>();
     private final Array<ModelInstance> headGlows = new Array<>(); // по две на каждую машину
     private ModelInstance sunInst, moonInst;
     private DirectionalLight sunLight;
@@ -1697,6 +1729,10 @@ public class GtaLikeGame implements ApplicationListener {
 
         modelBatch.begin(cam);
         modelBatch.render(statics, environment);
+                // ночью часть окон домов светится
+        if (dayLight < 0.45f && litWinInstances.size > 0)
+            modelBatch.render(litWinInstances, environment);
+
         // солнце днём, луна ночью — круглые, высоко в небе
         if (sunInst != null && dayT < MORN + DAYL + EVE && dayLight > 0.02f)
             modelBatch.render(sunInst, environment);
@@ -2263,6 +2299,7 @@ public class GtaLikeGame implements ApplicationListener {
         if (lensR != null) lensR.dispose();
         if (lensY != null) lensY.dispose();
         if (lensG != null) lensG.dispose();
+         for (Model m : litWinModels) m.dispose();
         if (bloodModel != null) bloodModel.dispose();
         if (dogModel != null) dogModel.dispose();
         if (catModel != null) catModel.dispose();
