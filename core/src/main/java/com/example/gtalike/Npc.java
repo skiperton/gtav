@@ -103,8 +103,19 @@ public class Npc {
         float nz = pos.z + MathUtils.cos(heading) * speed * dt;
         // в панике бегут где угодно (перебегают дороги), в спокойствии — по тротуарам
         boolean freeRun = fearTimer > 0;
-        if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
-            heading += MathUtils.PI / 2; // упёрся или сходишь с пешеходной зоны — поворачиваем
+        // обход игрока: заранее сворачиваем в сторону, свободную от него
+        if (!g.driving) {
+            float pdx = nx - g.player.pos.x, pdz = nz - g.player.pos.z;
+            if (pdx * pdx + pdz * pdz < 4.8f) { // ближе ~2,2 м — объезжаем
+                float cross = MathUtils.sin(heading) * pdz - MathUtils.cos(heading) * pdx;
+                heading += (cross > 0 ? 1 : -1) * MathUtils.PI / 2;
+            } else if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
+                heading += MathUtils.PI / 2; // упёрся или сходишь с пешеходной зоны
+            } else {
+                pos.set(nx, 0, nz);
+            }
+        } else if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
+            heading += MathUtils.PI / 2;
         } else {
             pos.set(nx, 0, nz);
         }
