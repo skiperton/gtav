@@ -162,10 +162,11 @@ public class GtaLikeGame implements ApplicationListener {
         font.getData().setScale(1.5f);
         resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
-        // звук города и мотора; если файлов нет — играем молча
+           // звук: генерируем при первом запуске, дальше играем готовый
         try {
-            citySound = Gdx.audio.newSound(Gdx.files.internal("sound/city.ogg"));
-            engineSound = Gdx.audio.newSound(Gdx.files.internal("sound/engine.ogg"));
+            SoundGen.ensureSounds();
+            citySound = Gdx.audio.newSound(Gdx.files.local("city.wav"));
+            engineSound = Gdx.audio.newSound(Gdx.files.local("engine.wav"));
         } catch (Throwable t) {
             citySound = null;
             engineSound = null;
