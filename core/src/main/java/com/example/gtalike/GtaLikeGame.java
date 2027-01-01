@@ -1125,7 +1125,8 @@ public class GtaLikeGame implements ApplicationListener {
         message = s;
         messageTimer = 3;
     }
-
+ // фаза светофоров: 0..5 красный, 5..6 жёлтый, 6..12 зелёный — весь город в одной фазе
+    public float lightPhase() { return blinkT % 12f; }
     // столкновения машин с пропсами, пешеходами и животными
     private void hitProps() {
         for (int i = 0; i < cars.size; i++) {
@@ -1335,12 +1336,16 @@ public class GtaLikeGame implements ApplicationListener {
             say("Ты вышел из машины");
         } else {
             Car best = null;
+            Car stuck = null;
             float bd = 6;
             for (int i = 0; i < cars.size; i++) {
                 Car c = cars.get(i);
                 if (c.police || c.occupied) continue;
                 float d = c.pos.dst(player.pos);
-                if (d < bd) { bd = d; best = c; }
+                if (d < bd) {
+                    if (c.jammed) { if (stuck == null) stuck = c; }
+                    else { bd = d; best = c; }
+                }
             }
             if (best != null) {
                 boolean fast = Math.abs(best.speed) > 3f;
@@ -1356,7 +1361,9 @@ public class GtaLikeGame implements ApplicationListener {
                     owner.scareFrom(best.pos);
                     npcs.add(owner);
                 }
-                say(fast ? "Выхватил машину на ходу!" : "Едем! Кнопки справа: газ, тормоз, руль, ручник");
+                say(fast ? "Выхватил машину на ходу!" : "Едем! Слева руль, справа газ и тормоз, ручник по центру");
+            } else if (stuck != null) {
+                say("Машина стоит в пробке — не угнать");
             } else {
                 say("Рядом нет машины");
             }
@@ -1471,7 +1478,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
 
         for (int i = 0; i < cars.size; i++) cars.get(i).update(dt, this);
-        for (int i = 0; i < cars.size; i++) {
+ for (int i = 0; i < cars.size; i++) {
             Car a = cars.get(i);
             for (int j = i + 1; j < cars.size; j++) {
                 Car b = cars.get(j);
@@ -1485,6 +1492,9 @@ public class GtaLikeGame implements ApplicationListener {
                     b.pos.x += nx * push; b.pos.z += nz * push;
                     a.speed *= -0.3f;
                     b.speed *= -0.3f;
+                    // откат назад — чтобы точно разъехались, а не тёрлись бортами
+                    if (!a.occupied) a.bump();
+                    if (!b.occupied) b.bump();
                     a.sync();
                     b.sync();
                 }
@@ -1643,7 +1653,7 @@ public class GtaLikeGame implements ApplicationListener {
             float bd = 6;
             for (int i = 0; i < cars.size; i++) {
                 Car c = cars.get(i);
-                if (c.police || c.occupied) continue;
+                if (c.police || c.occupied || c.jammed) continue;
                 float d = c.pos.dst(player.pos);
                 if (d < bd) { bd = d; best = c; }
             }
@@ -1654,6 +1664,7 @@ public class GtaLikeGame implements ApplicationListener {
                 eVisible = true;
             }
         }
+
     }
 
     @Override
@@ -1718,12 +1729,13 @@ public class GtaLikeGame implements ApplicationListener {
                         modelBatch.render(cars.get(i).glows[k], environment);
         }
         for (int i = 0; i < props.size; i++) modelBatch.render(props.get(i).instance, environment);
-        for (int i = 0; i < lightLens.size; i++) {
+          for (int i = 0; i < lightLens.size; i++) {
             if (lensOn != null && !lensOn[i]) continue;
             ModelInstance[] ls = lightLens.get(i);
-            float t = (blinkT + i * 0.3f) % 12f;
+            float t = blinkT % 12f; // вся фаза общая — цвет совпадает с логикой машин
             modelBatch.render(t < 5 ? ls[0] : t < 6 ? ls[1] : ls[2], environment);
         }
+
         for (int i = 0; i < gulls.size; i++) modelBatch.render(gulls.get(i), environment);
         for (int i = 0; i < bloods.size; i++) modelBatch.render(bloods.get(i), environment);
         for (int i = 0; i < npcs.size; i++)
