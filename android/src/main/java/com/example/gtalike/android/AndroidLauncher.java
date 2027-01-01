@@ -13,6 +13,7 @@ public class AndroidLauncher extends AndroidApplication {
         cfg.useImmersiveMode = true;
         cfg.useAccelerometer = false;
         cfg.useCompass = false;
+        cfg.useWakelock = true; // экран не гаснет во время игры
         initialize(new GtaLikeGame(), cfg);
     }
 }
