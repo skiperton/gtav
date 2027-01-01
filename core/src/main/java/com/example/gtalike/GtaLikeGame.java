@@ -1518,7 +1518,13 @@ public class GtaLikeGame implements ApplicationListener {
                 player.pos.set(currentCar.pos);
             }
         } else {
-            player.walk(dt, turn, move, this);
+            // движение относительно камеры: тянешь вверх — идёшь от камеры,
+            // вбок — вбок на экране. Персонаж сам разворачивается в сторону движения
+            float cfx = MathUtils.sin(camOrbit), cfz = MathUtils.cos(camOrbit);
+            float dxw = cfx * move - cfz * turn;
+            float dzw = cfz * move + cfx * turn;
+            float mag = (float) Math.sqrt(dxw * dxw + dzw * dzw);
+            player.walk(dt, dxw, dzw, Math.min(mag, 1f), this);
         }
 
         for (int i = 0; i < cars.size; i++) cars.get(i).update(dt, this);
@@ -2082,6 +2088,11 @@ public class GtaLikeGame implements ApplicationListener {
             font.draw(hudBatch, "EXIT", exitBtn.x + 42,
                     h - exitBtn.y - exitBtn.height / 2f + 20);
         }
+        // отладка: показывает, что реально отдаёт джойстик. Уберём после проверки
+        font.getData().setScale(1f);
+        font.setColor(1f, 0.6f, 0.2f, 1f);
+        font.draw(hudBatch, "move=" + move + " turn=" + turn, 20, h / 2f);
+        font.setColor(1, 1, 1, 1);
         hudBatch.end();
     }
 
@@ -2182,8 +2193,15 @@ public class GtaLikeGame implements ApplicationListener {
 
         if (introPhase >= 3) {
             boolean touched = false;
-            for (int i = 0; i < 5; i++) if (Gdx.input.isTouched(i)) touched = true;
-            if (touched && goBtn.contains(Gdx.input.getX(), Gdx.input.getY()) && !goHeld) {
+            float tx = 0, ty = 0;
+            for (int i = 0; i < 5; i++)
+                if (Gdx.input.isTouched(i)) {
+                    touched = true;
+                    tx = Gdx.input.getX(i);
+                    ty = Gdx.input.getY(i);
+                }
+            float gy = h - ty; // goBtn в координатах OpenGL — тап надо перевернуть
+            if (touched && goBtn.contains(tx, gy) && !goHeld) {
                 introPhase = 4;
                 goT = 0;
             }
@@ -2191,169 +2209,144 @@ public class GtaLikeGame implements ApplicationListener {
         }
     }
 
+    private void drawMapFullscreen() {
+        float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+        Gdx.gl.glClearColor(0.08f, 0.08f, 0.1f, 1);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
-private void drawMapFullscreen() {
-    float w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
-    Gdx.gl.glClearColor(0.08f, 0.08f, 0.1f, 1);
-    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        float scale = 1f + zoomStep * 0.2f;
+        float span = WORLD / scale;
+        float size = Math.max(w, h) - 40;
+        float cxp = MathUtils.clamp(player.pos.x + mapPanX, -WORLD / 2, WORLD / 2);
+        float czp = MathUtils.clamp(player.pos.z + mapPanY, -WORLD / 2, WORLD / 2);
+        float mx = (w - size) / 2f, my = (h - size) / 2f;
 
-    float scale = 1f + zoomStep * 0.2f;
-    float span = WORLD / scale;
-    float size = Math.max(w, h) - 40;
-    float cxp = MathUtils.clamp(player.pos.x + mapPanX, -WORLD / 2, WORLD / 2);
-    float czp = MathUtils.clamp(player.pos.z + mapPanY, -WORLD / 2, WORLD / 2);
-    float mx = (w - size) / 2f, my = (h - size) / 2f;
-
-    if (shapes == null) return;
-
-    shapes.begin(ShapeRenderer.ShapeType.Filled);
-    
-    // Оптимизированная отрисовка парков
-    shapes.setColor(0.2f, 0.6f, 0.25f, 1);
-    for (float[] p : parkRects) {
-        if (isVisible(p[0], p[1], cxp, czp, span)) {
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(0.2f, 0.6f, 0.25f, 1);
+        for (int i = 0; i < parkRects.size; i++) {
+            float[] p = parkRects.get(i);
+            if (Math.abs(p[0] - cxp) > span / 2 + p[2] || Math.abs(p[1] - czp) > span / 2 + p[2]) continue;
             float x1 = mx + ((p[0] - p[2] - cxp) / span + 0.5f) * size;
             float x2 = mx + ((p[0] + p[2] - cxp) / span + 0.5f) * size;
             float y1 = my + (0.5f - (p[1] + p[2] - czp) / span) * size;
             float y2 = my + (0.5f - (p[1] - p[2] - czp) / span) * size;
             shapes.rect(x1, y1, x2 - x1, y2 - y1);
         }
-    }
-    
-    // Оптимизированная отрисовка зданий
-    shapes.setColor(0.45f, 0.45f, 0.55f, 1);
-    for (float[] b : buildingRects) {
-        if (isVisible(b[0], b[1], cxp, czp, span)) {
+        shapes.setColor(0.45f, 0.45f, 0.55f, 1);
+        for (int i = 0; i < buildingRects.size; i++) {
+            float[] b = buildingRects.get(i);
+            if (Math.abs(b[0] - cxp) > span / 2 + b[2] || Math.abs(b[1] - czp) > span / 2 + b[3]) continue;
             float x1 = mx + ((b[0] - b[2] - cxp) / span + 0.5f) * size;
             float x2 = mx + ((b[0] + b[2] - cxp) / span + 0.5f) * size;
             float y1 = my + (0.5f - (b[1] + b[3] - czp) / span) * size;
             float y2 = my + (0.5f - (b[1] - b[3] - czp) / span) * size;
             shapes.rect(x1, y1, x2 - x1, y2 - y1);
         }
+        shapes.setColor(0.25f, 0.45f, 1f, 1);
+        for (int i = 0; i < policeStations.size; i++) {
+            float[] s = policeStations.get(i);
+            float x1 = mx + ((s[0] - s[2] - cxp) / span + 0.5f) * size;
+            float x2 = mx + ((s[0] + s[2] - cxp) / span + 0.5f) * size;
+            float y1 = my + (0.5f - (s[1] + s[2] - czp) / span) * size;
+            float y2 = my + (0.5f - (s[1] - s[2] - czp) / span) * size;
+            shapes.rect(x1, y1, x2 - x1, y2 - y1);
+        }
+        shapes.setColor(0.5f, 0.5f, 0.5f, 1);
+        for (int i = 0; i < cars.size; i++)
+            if (!cars.get(i).police) dotZoom(cars.get(i).pos, mx, my, size, 8, cxp, czp, span);
+        shapes.setColor(1, 0.2f, 0.2f, 1);
+        for (int i = 0; i < cars.size; i++)
+            if (cars.get(i).police) dotZoom(cars.get(i).pos, mx, my, size, 11, cxp, czp, span);
+        shapes.setColor(0.2f, 1, 0.3f, 1);
+        for (int i = 0; i < pickups.size; i++) dotZoom(pickups.get(i), mx, my, size, 11, cxp, czp, span);
+        shapes.setColor(0.2f, 0.45f, 1f, 1);
+        dotZoom(player.pos, mx, my, size, 18, cxp, czp, span);
+        shapes.setColor(1f, 0.9f, 0.1f, 0.85f);
+        shapes.rect(zoomBtn.x, zoomBtn.y, zoomBtn.width, zoomBtn.height);
+        shapes.end();
+
+        hudBatch.begin();
+        font.getData().setScale(1.6f);
+        font.draw(hudBatch, "Карта: " + (int) (scale * 100) + "% — тяни пальцем, тап закрывает",
+                w / 2f, h - 40, 0, Align.center, false);
+        font.getData().setScale(2f);
+        font.setColor(0.1f, 0.2f, 0.5f, 1);
+        font.draw(hudBatch, "+", zoomBtn.x, zoomBtn.y + zoomBtn.height / 2f + 26,
+                zoomBtn.width, Align.center, false);
+        font.setColor(1, 1, 1, 1);
+        hudBatch.end();
     }
-    
-    // Полицейские участки
-    shapes.setColor(0.25f, 0.45f, 1f, 1);
-    for (float[] s : policeStations) {
-        float x1 = mx + ((s[0] - s[2] - cxp) / span + 0.5f) * size;
-        float x2 = mx + ((s[0] + s[2] - cxp) / span + 0.5f) * size;
-        float y1 = my + (0.5f - (s[1] + s[2] - czp) / span) * size;
-        float y2 = my + (0.5f - (s[1] - s[2] - czp) / span) * size;
-        shapes.rect(x1, y1, x2 - x1, y2 - y1);
-    }
-    
-    // Отрисовка машин
-    shapes.setColor(0.5f, 0.5f, 0.5f, 1);
-    for (Car c : cars) {
-              if (!c.police) dotZoom(c.pos, mx, my, size, 8, cxp, czp, span);
+
+    private void dotZoom(Vector3 p, float mx, float my, float size,
+                         float r, float cx, float cz, float span) {
+        float dx = p.x - cx, dz = p.z - cz;
+        if (Math.abs(dx) > span / 2 + r || Math.abs(dz) > span / 2 + r) return;
+        float u = dx / span + 0.5f, v = dz / span + 0.5f;
+        shapes.circle(mx + u * size, my + (1 - v) * size, r);
     }
 
-    shapes.setColor(1, 0.2f, 0.2f, 1);
-    for (Car c : cars) {
-        if (c.police) dotZoom(c.pos, mx, my, size, 11, cxp, czp, span);
+    private void dot(Vector3 p, float mx, float my, int size, float r) {
+        float u = (p.x + WORLD / 2) / WORLD;
+        float v = (p.z + WORLD / 2) / WORLD;
+        shapes.circle(mx + u * size, my + (1 - v) * size, r);
     }
 
-    shapes.setColor(0.2f, 1, 0.3f, 1);
-    for (Vector3 p : pickups) {
-        dotZoom(p, mx, my, size, 11, cxp, czp, span);
+    @Override
+    public void resize(int width, int height) {
+        if (crashText != null || cam == null) return;
+        cam.viewportWidth = width;
+        cam.viewportHeight = height;
+        cam.update();
+        exitBtn.set(width - 170, 460, 140, 140);
+        goBtn.set((width - 430) / 2f, height * 0.72f, 430, 115);
+        zoomBtn.set(width - 320, 40, 260, 120);
+        // газ и тормоз — правый нижний угол, лево/право — левый нижний, ручник по центру
+        btnGas.set(width - 170, 40, 150, 150);
+        btnBrake.set(width - 340, 40, 150, 150);
+        btnRight.set(360, 40, 150, 150);
+        btnLeft.set(190, 40, 150, 150);
+        btnHand.set(width / 2f - 75, 40, 150, 150);
     }
 
-    shapes.setColor(0.2f, 0.45f, 1f, 1);
-    dotZoom(player.pos, mx, my, size, 18, cxp, czp, span);
+    @Override public void pause() { }
+    @Override public void resume() { }
 
-    // кнопка зума
-    shapes.setColor(1f, 0.9f, 0.1f, 0.85f);
-    shapes.rect(zoomBtn.x, zoomBtn.y, zoomBtn.width, zoomBtn.height);
-    shapes.end();
-
-    hudBatch.begin();
-    font.getData().setScale(1.6f);
-    font.draw(hudBatch, "Карта: " + (int) (scale * 100) + "% — тяни пальцем, тап закрывает",
-            w / 2f, h - 40, 0, Align.center, false);
-    font.getData().setScale(2f);
-    font.setColor(0.1f, 0.2f, 0.5f, 1);
-    font.draw(hudBatch, "+", zoomBtn.x, zoomBtn.y + zoomBtn.height / 2f + 26,
-            zoomBtn.width, Align.center, false);
-    font.setColor(1, 1, 1, 1);
-    hudBatch.end();
+    @Override
+    public void dispose() {
+        if (citySound != null) citySound.dispose();
+        if (engineSound != null) engineSound.dispose();
+        if (sirenSound != null) sirenSound.dispose();
+        if (clickSound != null) clickSound.dispose();
+        if (brakeSound != null) brakeSound.dispose();
+        if (stepSound != null) stepSound.dispose();
+        if (modelBatch != null) modelBatch.dispose();
+        if (hudBatch != null) hudBatch.dispose();
+        if (shapes != null) shapes.dispose();
+        if (font != null) font.dispose();
+        for (Model m : markingModels) m.dispose();
+        if (carModels != null) for (Model m : carModels) m.dispose();
+        if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
+        if (policeModel != null) policeModel.dispose();
+        if (truckModel != null) truckModel.dispose();
+        if (motoModel != null) motoModel.dispose();
+        if (scooterModel != null) scooterModel.dispose();
+        if (sigModel != null) sigModel.dispose();
+        if (pickupModel != null) pickupModel.dispose();
+        if (treeModel != null) treeModel.dispose();
+        if (palmModel != null) palmModel.dispose();
+        if (gullModel != null) gullModel.dispose();
+        if (poleModel != null) poleModel.dispose();
+        if (lightModel != null) lightModel.dispose();
+        if (signModel != null) signModel.dispose();
+        if (lensR != null) lensR.dispose();
+        if (lensY != null) lensY.dispose();
+        if (lensG != null) lensG.dispose();
+        for (Model m : litWinModels) m.dispose();
+        if (bloodModel != null) bloodModel.dispose();
+        if (dogModel != null) dogModel.dispose();
+        if (catModel != null) catModel.dispose();
+        if (sunModel != null) sunModel.dispose();
+        if (moonModel != null) moonModel.dispose();
+        if (headGlowModel != null) headGlowModel.dispose();
+    }
 }
-
-private boolean isVisible(float x, float z, float cx, float cz, float span) {
-    return Math.abs(x - cx) < span / 2 && Math.abs(z - cz) < span / 2;
-}
-
-private void dotZoom(Vector3 p, float mx, float my, float size,
-                     float r, float cx, float cz, float span) {
-    float dx = p.x - cx, dz = p.z - cz;
-    if (Math.abs(dx) > span / 2 + r || Math.abs(dz) > span / 2 + r) return;
-    float u = dx / span + 0.5f, v = dz / span + 0.5f;
-    shapes.circle(mx + u * size, my + (1 - v) * size, r);
-}
-
-private void dot(Vector3 p, float mx, float my, int size, float r) {
-    float u = (p.x + WORLD / 2) / WORLD;
-    float v = (p.z + WORLD / 2) / WORLD;
-    shapes.circle(mx + u * size, my + (1 - v) * size, r);
-}
-
-@Override
-public void resize(int width, int height) {
-    if (crashText != null || cam == null) return;
-    cam.viewportWidth = width;
-    cam.viewportHeight = height;
-    cam.update();
-    exitBtn.set(width - 170, 460, 140, 140);
-    goBtn.set((width - 430) / 2f, height * 0.72f, 430, 115);
-    zoomBtn.set(width - 320, 40, 260, 120);
-    // газ и тормоз — правый нижний угол, лево/право — левый нижний, ручник по центру
-    btnGas.set(width - 170, 40, 150, 150);
-    btnBrake.set(width - 340, 40, 150, 150);
-    btnRight.set(360, 40, 150, 150);
-    btnLeft.set(190, 40, 150, 150);
-    btnHand.set(width / 2f - 75, 40, 150, 150);
-}
-
-@Override public void pause() { }
-@Override public void resume() { }
-
-@Override
-public void dispose() {
-    if (citySound != null) citySound.dispose();
-    if (engineSound != null) engineSound.dispose();
-    if (sirenSound != null) sirenSound.dispose();
-    if (clickSound != null) clickSound.dispose();
-    if (brakeSound != null) brakeSound.dispose();
-    if (stepSound != null) stepSound.dispose();
-    if (modelBatch != null) modelBatch.dispose();
-    if (hudBatch != null) hudBatch.dispose();
-    if (shapes != null) shapes.dispose();
-    if (font != null) font.dispose();
-    for (Model m : markingModels) m.dispose();
-    if (carModels != null) for (Model m : carModels) m.dispose();
-    if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
-    if (policeModel != null) policeModel.dispose();
-    if (truckModel != null) truckModel.dispose();
-    if (motoModel != null) motoModel.dispose();
-    if (scooterModel != null) scooterModel.dispose();
-    if (sigModel != null) sigModel.dispose();
-    if (pickupModel != null) pickupModel.dispose();
-    if (treeModel != null) treeModel.dispose();
-    if (palmModel != null) palmModel.dispose();
-    if (gullModel != null) gullModel.dispose();
-    if (poleModel != null) poleModel.dispose();
-    if (lightModel != null) lightModel.dispose();
-    if (signModel != null) signModel.dispose();
-    if (lensR != null) lensR.dispose();
-    if (lensY != null) lensY.dispose();
-    if (lensG != null) lensG.dispose();
-    for (Model m : litWinModels) m.dispose();
-    if (bloodModel != null) bloodModel.dispose();
-    if (dogModel != null) dogModel.dispose();
-    if (catModel != null) catModel.dispose();
-    if (sunModel != null) sunModel.dispose();
-    if (moonModel != null) moonModel.dispose();
-    if (headGlowModel != null) headGlowModel.dispose();
-}
-}
-
-
