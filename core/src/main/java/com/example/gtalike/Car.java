@@ -23,6 +23,8 @@ public class Car {
     public float maxSpeed = 24f;
     // наклон носа вверх/вниз на неровностях, радианы (считает GtaLikeGame.update)
     public float pitch;
+    // стоит в заторе или на красном — нельзя угнать
+    public boolean jammed;
 
     // куда едет ИИ: 0 = +Z, 1 = +X, 2 = -Z, 3 = -X
     public int dir;
@@ -43,6 +45,7 @@ public class Car {
     // Схема управления: steer > 0 — поворот вправо (heading уменьшается),
     // steer < 0 — влево. Лампы следуют за реальным направлением поворота.
     public void drive(float dt, float steer, float throttle, GtaLikeGame g) {
+        jammed = false; // под управлением игрока машина не «в пробке»
         if (throttle > 0.05f) speed += 14 * throttle * dt;
         else if (throttle < -0.05f) speed -= 14 * dt;
         else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
@@ -66,6 +69,12 @@ public class Car {
         }
         g.clampToWorld(pos);
         sync();
+    }
+
+    // толчок при столкновении: сдаём назад, чтобы разъехаться
+    public void bump() {
+        revT = Math.max(revT, 0.8f);
+        if (speed > -4f) speed = -4f;
     }
 
     public static float angleFor(int d) {
@@ -97,8 +106,9 @@ public class Car {
         }
     }
 
-    // ИИ-движение по дорогам: полосы, перекрёстки с поворотами, поворотники, пешеходы
+    // ИИ-движение по дорогам: полосы, перекрёстки с поворотами, светофоры, пешеходы
     public void traffic(float dt, GtaLikeGame g) {
+        jammed = false;
         // застряли — сдаём назад пару секунд и едем дальше
         if (revT > 0) {
             revT -= dt;
@@ -112,8 +122,8 @@ public class Car {
             return;
         }
 
-        // крейсерская скорость зависит от maxSpeed конкретной машины
-        float cruise = (truck ? 7f : (moto ? 11f : 9f)) * (0.55f + 0.45f * maxSpeed / 24f);
+        // крейсерская скорость: минимум подняли, чтобы трафик не полз по городу
+        float cruise = (truck ? 10f : (moto ? 14f : 12f)) * (0.75f + 0.35f * maxSpeed / 24f);
 
         // сигнал ИИ гаснет после поворота: таймер — потом тишина
         if (signalTimer > 0) signalTimer -= dt;
@@ -154,17 +164,30 @@ public class Car {
             }
         }
 
-        if (blocked) speed = Math.max(0, speed - 20 * dt);
-        else speed = Math.min(cruise, speed + 10 * dt);
-
-        // у перекрёстка: прямо или поворот (с поворотником); перед ним притормаживаем.
-        // facing +Z: слева экрана +X (dir+1), справа -X (dir+3)
+        // расчёт перекрёстка: центр, направление, расстояние до него
         int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         boolean crossCell = cxi % GtaLikeGame.ROAD_STEP == 0 && czi % GtaLikeGame.ROAD_STEP == 0;
         float cx = (cxi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
         float cz = (czi - GtaLikeGame.GRID / 2) * GtaLikeGame.CELL + GtaLikeGame.CELL / 2f;
         float along = (dir == 0 || dir == 2) ? (cz - pos.z) : (cx - pos.x);
+
+        // светофор: на красный и жёлтый тормозим у стоп-линии
+        boolean green = g.lightPhase() >= 6f;
+        boolean redStop = false;
+        if (crossCell && !turning && !green) {
+            float dLine = 99f;
+            if (dir == 0) dLine = cz - pos.z;
+            else if (dir == 2) dLine = pos.z - cz;
+            else if (dir == 1) dLine = cx - pos.x;
+            else dLine = pos.x - cx;
+            if (dLine > 0f && dLine < 12f) redStop = true; // ещё до перекрёстка
+        }
+
+        if (blocked || redStop) speed = Math.max(0, speed - 20 * dt);
+        else speed = Math.min(cruise, speed + 10 * dt);
+        // стоит у стоп-линии или в заторе — такую машину нельзя угнать
+        if ((blocked || redStop) && Math.abs(speed) < 0.6f) jammed = true;
 
         if (crossCell && !turning) {
             if (Math.abs(along) < 6) cruise = Math.min(cruise, 6);
