@@ -516,22 +516,6 @@ public class GtaLikeGame implements ApplicationListener {
         buildMarking(marksW, mat(lineWhite));
 
         // зебры: белые полосы поперёк проезжей части
-        for (float[] z : zebras) {
-            if (z[2] == 0) {
-                for (float x = z[0] - 10; x <= z[0] + 10.01f; x += 2f) {
-                    markW.setVertexTransform(new Matrix4().translate(x, 0.035f, z[1]));
-                    markW.box(0.8f, 0.05f, 2.6f);
-                }
-            } else {
-                for (float zo = z[1] - 10; zo <= z[1] + 10.01f; zo += 2f) {
-                    markW.setVertexTransform(new Matrix4().translate(z[0], 0.035f, zo));
-                    markW.box(2.6f, 0.05f, 0.8f);
-                }
-            }
-        }
-        markingModel = mk.end();
-        statics.add(new ModelInstance(markingModel));
-
         int n = 0;
         for (int gx = 0; gx < GRID; gx++) {
             for (int gz = 0; gz < GRID; gz++) {
@@ -595,8 +579,8 @@ public class GtaLikeGame implements ApplicationListener {
     // строит разметку несколькими моделями: в один меш влезает около 2700 боксов
     private void buildMarking(java.util.ArrayList<float[]> boxes, Material m) {
         int CHUNK = 2000;
-        for (int start = 0; start < boxes.size; start += CHUNK) {
-            int end = Math.min(boxes.size, start + CHUNK);
+        for (int start = 0; start < boxes.size(); start += CHUNK) {
+            int end = Math.min(boxes.size(), start + CHUNK);
             ModelBuilder b = new ModelBuilder();
             b.begin();
             MeshPartBuilder p = b.part("mark", GL20.GL_TRIANGLES, ATTR, m);
