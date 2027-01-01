@@ -19,6 +19,8 @@ public class Car {
     public boolean truck, moto;
     // свой предел скорости у каждой машины — на дороге разнобой
     public float maxSpeed = 24f;
+    // наклон носа вверх/вниз на неровностях, радианы (считает GtaLikeGame.update)
+    public float pitch;
 
     // куда едет ИИ: 0 = +Z, 1 = +X, 2 = -Z, 3 = -X
     public int dir;
@@ -248,7 +250,9 @@ public class Car {
     public void sync() {
         // пересобираем трансформацию с нуля — иначе поворот накапливается каждый кадр
         instance.transform.setToRotation(Vector3.Y, heading * MathUtils.radiansToDegrees);
-        instance.transform.setTranslation(pos.x, 0, pos.z);
+        // наклон носа на неровностях: подъём/спуск, а не прыжок колёс
+        if (pitch != 0) instance.transform.rotate(Vector3.X, pitch * MathUtils.radiansToDegrees);
+        instance.transform.setTranslation(pos.x, pos.y, pos.z);
     }
 
     // мигание поворотников; blinkOn присылает игра (общий таймер)
@@ -256,8 +260,9 @@ public class Car {
         sigOn[0] = sigOn[1] = signal == -1 && blinkOn;
         sigOn[2] = sigOn[3] = signal == 1 && blinkOn;
         if (signal == 0) sigOn[0] = sigOn[1] = sigOn[2] = sigOn[3] = false;
-        // лампы торчат наружу за габарит кузова — иначе их не видно
-        float sx = w / 2 + 0.06f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.95f;
+        // лампы торчат наружу за габарит кузова — иначе их не видно;
+        // по вертикали поднимаем на высоту машины, чтобы не висели под ней на тротуаре
+        float sx = w / 2 + 0.06f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.95f + pos.y;
         float fx = MathUtils.sin(heading), fz2 = MathUtils.cos(heading);
         float rx = fz2, rz2 = -fx;
         if (sigs[0] != null) {
