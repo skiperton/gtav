@@ -176,7 +176,7 @@ public class GtaLikeGame implements ApplicationListener {
         pickupModel = box(new Color(0.2f, 0.95f, 0.3f, 1), 1f, 1f, 1f);
 
         // мир большой — транспорта и людей много, плюс дежурные патрули
-        for (int i = 0; i < 60; i++) spawnCar(false);
+        for (int i = 0; i < 95; i++) spawnCar(false);
         for (int i = 0; i < 2; i++) spawnCar(true);
         for (int i = 0; i < 150; i++) spawnNpc();
         for (int i = 0; i < 20; i++) spawnPickup();
@@ -315,7 +315,6 @@ public class GtaLikeGame implements ApplicationListener {
         }
         return mb.end();
     }
-
     // легковая машина: кузов, кабина, колёса, фары, стопы; у полиции — мигалки
     private Model carModel(Color body, float w, float h, float d, boolean police) {
         ModelBuilder mb = new ModelBuilder();
@@ -619,11 +618,11 @@ public class GtaLikeGame implements ApplicationListener {
             if (b[4] <= 2) continue; // фонтаны без окон
             float cx = b[0], cz = b[1], hw = b[2], hd = b[3], bh = b[4];
             int cols = MathUtils.clamp((int) (hw * 2 / 5f), 1, 3);
-            int floors = MathUtils.clamp((int) ((bh - 2.5f) / 3.5f), 1, 10);
+            int floors = MathUtils.clamp((int) ((bh - 4.5f) / 3.5f), 1, 10);
             float sx = hw * 2 / (cols + 1);
             float sz = hd * 2 / (cols + 1);
             for (int f = 0; f < floors; f++) {
-                float y = 2.4f + f * 3.5f;
+                float y = 3.6f + f * 3.5f; // первый ряд выше двери — без наложений
                 if (y + 1.2f > bh - 0.5f) break;
                 for (int j = 0; j < cols; j++) {
                     float ox = (j - (cols - 1) / 2f) * sx;
@@ -634,8 +633,8 @@ public class GtaLikeGame implements ApplicationListener {
                     wins.add(new float[]{cx - hw - 0.08f, y, cz + oz, 0.15f, 2.0f, 1.5f});
                 }
             }
-            // дверь спереди дома
-            doors.add(new float[]{cx, 1.1f, cz + hd + 0.06f, 1.4f, 2.2f, 0.12f});
+            // дверь в полный рост: от тротуара (0.35) до 2.55 м
+            doors.add(new float[]{cx, 1.45f, cz + hd + 0.06f, 1.4f, 2.2f, 0.12f});
         }
         buildMarking(wins, mat(new Color(0.55f, 0.78f, 0.95f, 1)));
         buildMarking(doors, mat(new Color(0.25f, 0.18f, 0.12f, 1)));
@@ -928,8 +927,8 @@ public class GtaLikeGame implements ApplicationListener {
                 anyExit = true;
                 continue;
             }
-            // тап по миникарте (правый нижний угол) тоже переключает вид
-            if (x > w - 320 && y > h - 320) {
+            // тап по миникарте (внизу слева) тоже переключает вид
+            if (x < 400 && y > h - 400) {
                 if (!cornerHeld) {
                     firstPerson = !firstPerson;
                     cornerHeld = true;
@@ -964,14 +963,14 @@ public class GtaLikeGame implements ApplicationListener {
     public void toggleCar() {
         if (driving) {
             currentCar.occupied = false;
-            currentCar.speed = 0; // выходим — машина стоит на месте, не скользит
+            currentCar.speed = 0; // выходим — машина сразу стоит, не скользит
             // выходим слева от машины; если там занято — пробуем справа, потом сзади
             float hx = MathUtils.cos(currentCar.heading);
             float hz = -MathUtils.sin(currentCar.heading);
             float[][] outs = {
                     {-hx * 2.2f, -hz * 2.2f},
                     {hx * 2.2f, hz * 2.2f},
-                    {-MathUtils.sin(currentCar.heading) * -3f, -MathUtils.cos(currentCar.heading) * -3f}};
+                    {MathUtils.sin(currentCar.heading) * 3f, MathUtils.cos(currentCar.heading) * 3f}};
             Vector3 spot = tmp.set(currentCar.pos);
             for (float[] o : outs) {
                 spot.set(currentCar.pos.x + o[0], 0, currentCar.pos.z + o[1]);
@@ -992,12 +991,9 @@ public class GtaLikeGame implements ApplicationListener {
                 if (d < bd) { bd = d; best = c; }
             }
             if (best != null) {
-                // в несущуюся машину не запрыгнешь
-                if (Math.abs(best.speed) > 3f) {
-                    say("Слишком быстро, не заскочишь");
-                    return;
-                }
+                boolean fast = Math.abs(best.speed) > 3f;
                 best.occupied = true;
+                if (fast) best.speed *= 0.3f; // выхватил у водителя на ходу
                 currentCar = best;
                 driving = true;
                 // на мото/самокате хозяин рядом — он испуганно убегает
@@ -1008,7 +1004,7 @@ public class GtaLikeGame implements ApplicationListener {
                     owner.scareFrom(best.pos);
                     npcs.add(owner);
                 }
-                say("Едем! Джойстик — газ и руль, назад — тормоз");
+                say(fast ? "Выхватил машину на ходу!" : "Едем! Джойстик — газ и руль, назад — тормоз");
             } else {
                 say("Рядом нет машины");
             }
@@ -1160,7 +1156,6 @@ public class GtaLikeGame implements ApplicationListener {
         cam.up.set(0, 1, 0);
         cam.update();
     }
-
     @Override
     public void render() {
         if (crashText != null) { drawCrash(); return; }
@@ -1171,7 +1166,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
     }
 
-       private void safeRender() {
+    private void safeRender() {
         float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
         handleInput();
         update(dt);
@@ -1219,7 +1214,10 @@ public class GtaLikeGame implements ApplicationListener {
         if (citySound != null && engineSound != null) {
             if (driving) {
                 if (engineId == -1) engineId = engineSound.loop();
-                engineSound.setPitch(engineId, 0.7f + Math.min(Math.abs(currentCar.speed) / 40f, 0.8f));
+                float sp = Math.abs(currentCar.speed);
+                engineSound.setPitch(engineId, 0.7f + Math.min(sp / 40f, 0.8f));
+                // громкость растёт с разгоном и затихает на месте
+                engineSound.setVolume(engineId, 0.25f + Math.min(sp / 30f, 0.55f));
             } else if (engineId != -1) {
                 engineSound.stop(engineId);
                 engineId = -1;
@@ -1233,21 +1231,24 @@ public class GtaLikeGame implements ApplicationListener {
         }
         prevBlink = blinkOn;
 
-        // визг тормозов при резком торможении, с паузой между сигналами
+        // визг тормозов только на переднем ходу — раньше звучал и задним
         brakeCd -= dt;
-        if (driving && move < -0.4f && Math.abs(currentCar.speed) > 6
+        if (driving && move < -0.4f && currentCar.speed > 6
                 && brakeCd <= 0 && brakeSound != null) {
             brakeSound.play();
             brakeCd = 1.4f;
         }
 
-        // сирена: играет, пока активен розыск
+        // сирена: играет при розыске, громкость падает с расстоянием до патруля
         if (sirenSound != null) {
             if (wanted > 0) {
-                if (sirenId == -1) {
-                    sirenId = sirenSound.loop();
-                    sirenSound.setVolume(sirenId, 0.6f);
-                }
+                if (sirenId == -1) sirenId = sirenSound.loop();
+                float pd = Float.MAX_VALUE;
+                for (int i = 0; i < cars.size; i++)
+                    if (cars.get(i).police)
+                        pd = Math.min(pd, cars.get(i).pos.dst(player.pos));
+                float vol = MathUtils.clamp(1 - pd / 90f, 0.05f, 1f) * 0.7f;
+                sirenSound.setVolume(sirenId, vol);
             } else if (sirenId != -1) {
                 sirenSound.stop(sirenId);
                 sirenId = -1;
@@ -1303,6 +1304,7 @@ public class GtaLikeGame implements ApplicationListener {
         n.instance.transform.setTranslation(n.pos);
         n.instance.calculateTransforms();
     }
+
     private void drawCrash() {
         Gdx.gl.glClearColor(0, 0, 0, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -1336,11 +1338,11 @@ public class GtaLikeGame implements ApplicationListener {
         shapes.setColor(driving ? 0.9f : 0.4f, driving ? 0.3f : 0.7f, 0.3f, 0.6f);
         shapes.rect(exitBtn.x, h - exitBtn.y - exitBtn.height, exitBtn.width, exitBtn.height);
 
-        int size = 280;
-        float mx = w - size - 30, my = 30;
+        // миникарта: крупнее и внизу слева
+        int size = 340;
+        float mx = 30, my = 30;
         shapes.setColor(0, 0, 0, 0.45f);
         shapes.rect(mx, my, size, size);
-        // парки и скверы на миникарте
         shapes.setColor(0.2f, 0.6f, 0.25f, 0.9f);
         for (int i = 0; i < parkRects.size; i++) {
             float[] p = parkRects.get(i);
@@ -1350,7 +1352,6 @@ public class GtaLikeGame implements ApplicationListener {
             float v2 = (p[1] + p[2] + WORLD / 2) / WORLD;
             shapes.rect(mx + u1 * size, my + (1 - v2) * size, (u2 - u1) * size, (v2 - v1) * size);
         }
-        // дома на миникарте
         shapes.setColor(0.35f, 0.35f, 0.42f, 0.9f);
         for (int i = 0; i < buildingRects.size; i++) {
             float[] b = buildingRects.get(i);
@@ -1361,21 +1362,21 @@ public class GtaLikeGame implements ApplicationListener {
             shapes.rect(mx + u1 * size, my + (1 - v2) * size, (u2 - u1) * size, (v2 - v1) * size);
         }
         shapes.setColor(1, 1, 0.2f, 0.9f);
-        dot(player.pos, mx, my, size, 5);
+        dot(player.pos, mx, my, size, 6);
         shapes.setColor(0.5f, 0.5f, 0.5f, 0.9f);
-        for (int i = 0; i < cars.size; i++) if (!cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 3);
+        for (int i = 0; i < cars.size; i++) if (!cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 4);
         shapes.setColor(1, 0.2f, 0.2f, 0.9f);
-        for (int i = 0; i < cars.size; i++) if (cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 4);
+        for (int i = 0; i < cars.size; i++) if (cars.get(i).police) dot(cars.get(i).pos, mx, my, size, 5);
         shapes.setColor(1, 1, 1, 0.9f);
-        for (int i = 0; i < npcs.size; i++) if (npcs.get(i).alive) dot(npcs.get(i).pos, mx, my, size, 2.5f);
+        for (int i = 0; i < npcs.size; i++) if (npcs.get(i).alive) dot(npcs.get(i).pos, mx, my, size, 3);
         shapes.setColor(0.2f, 1, 0.3f, 1);
-        for (int i = 0; i < pickups.size; i++) dot(pickups.get(i), mx, my, size, 4);
+        for (int i = 0; i < pickups.size; i++) dot(pickups.get(i), mx, my, size, 5);
         shapes.end();
 
         hudBatch.begin();
 
-        // деньги: зелёные, выровнены внутри чёрной панели
-        font.getData().setScale(4.4f);
+        // кошелёк: вдвое мельче прежнего
+        font.getData().setScale(2.2f);
         font.setColor(0.15f, 0.85f, 0.35f, 1);
         font.draw(hudBatch, "$ " + money, 40, h - 70);
         font.setColor(1, 1, 1, 1);
@@ -1386,7 +1387,6 @@ public class GtaLikeGame implements ApplicationListener {
         font.draw(hudBatch, sb.toString(), 40, h - 160);
 
         if (driving) {
-            // спидометр: цифры по центру панели, с единицами измерения
             font.getData().setScale(4.2f);
             font.draw(hudBatch, Math.abs((int) (currentCar.speed * 3.6f)) + " км/ч",
                     w / 2f, 95, 0, Align.center, false);
@@ -1440,7 +1440,7 @@ public class GtaLikeGame implements ApplicationListener {
         font.dispose();
         for (Model m : markingModels) m.dispose();
         if (carModels != null) for (Model m : carModels) m.dispose();
-        if (humanoidModels != null) for (Model m: humanoidModels) m.dispose();
+        if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
         policeModel.dispose();
         truckModel.dispose();
         motoModel.dispose();
