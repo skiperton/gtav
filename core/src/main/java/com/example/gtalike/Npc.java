@@ -49,7 +49,7 @@ public class Npc {
         // падает в сторону от удара, с лёгким случайным наклоном
         instance.transform.setToRotation(new Vector3(fz, 0, -fx),
                 90f + MathUtils.random(-10, 10));
-        instance.transform.setTranslation(pos.x, 0.25f, pos.z);
+        instance.transform.setTranslation(pos.x, pos.y + 0.25f, pos.z);
         // откуда прилетел удар — оттуда же убежит, когда встанет
         fearFrom.set(pos.x - dx, 0, pos.z - dz);
         fearTimer = 6;
@@ -103,19 +103,19 @@ public class Npc {
         float nz = pos.z + MathUtils.cos(heading) * speed * dt;
         // в панике бегут где угодно (перебегают дороги), в спокойствии — по тротуарам
         boolean freeRun = fearTimer > 0;
-        // обход игрока: заранее сворачиваем в сторону, свободную от него
+        // обход игрока: плавный доворот от него, а не прыжок на 90° за кадр
         if (!g.driving) {
             float pdx = nx - g.player.pos.x, pdz = nz - g.player.pos.z;
-            if (pdx * pdx + pdz * pdz < 4.8f) { // ближе ~2,2 м — объезжаем
+            if (pdx * pdx + pdz * pdz < 4.8f) { // ближе ~2,2 м — плавно объезжаем
                 float cross = MathUtils.sin(heading) * pdz - MathUtils.cos(heading) * pdx;
-                heading += (cross > 0 ? 1 : -1) * MathUtils.PI / 2;
+                heading += (cross > 0 ? 1 : -1) * 4f * dt;
             } else if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
-                heading += MathUtils.PI / 2; // упёрся или сходишь с пешеходной зоны
+                heading += 4f * dt; // у стены тоже плавный разворот
             } else {
                 pos.set(nx, 0, nz);
             }
         } else if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
-            heading += MathUtils.PI / 2;
+            heading += 4f * dt;
         } else {
             pos.set(nx, 0, nz);
         }
