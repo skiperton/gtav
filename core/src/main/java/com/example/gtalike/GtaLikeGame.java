@@ -98,6 +98,10 @@ public class GtaLikeGame implements ApplicationListener {
 
     private Sound citySound, engineSound;
     private long cityId = -1, engineId = -1;
+    private Sound sirenSound, clickSound, brakeSound;
+    private long sirenId = -1;
+    private boolean prevBlink;
+    private float brakeCd;
 
     private final Rectangle exitBtn = new Rectangle();
     private int joyPointer = -1;
@@ -184,13 +188,17 @@ public class GtaLikeGame implements ApplicationListener {
         resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 
         // звук: генерируем при первом запуске, дальше играем готовый
+        citySound = null; engineSound = null;
+        sirenSound = null; clickSound = null; brakeSound = null;
         try {
             SoundGen.ensureSounds();
             citySound = Gdx.audio.newSound(Gdx.files.local("city.wav"));
             engineSound = Gdx.audio.newSound(Gdx.files.local("engine.wav"));
+            sirenSound = Gdx.audio.newSound(Gdx.files.local("siren.wav"));
+            clickSound = Gdx.audio.newSound(Gdx.files.local("click.wav"));
+            brakeSound = Gdx.audio.newSound(Gdx.files.local("brake.wav"));
         } catch (Throwable t) {
-            citySound = null;
-            engineSound = null;
+            // играем без звука
         }
         if (citySound != null) {
             cityId = citySound.loop();
@@ -1163,7 +1171,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
     }
 
-    private void safeRender() {
+       private void safeRender() {
         float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
         handleInput();
         update(dt);
@@ -1197,7 +1205,7 @@ public class GtaLikeGame implements ApplicationListener {
         // активная линза светофора: красный 5 с, жёлтый 1 с, зелёный 6 с
         for (int i = 0; i < lightLens.size; i++) {
             ModelInstance[] ls = lightLens.get(i);
-            float t = (blinkT + i * 3.7f) % 12f;
+            float t = (blinkT + i * 0.3f) % 12f;
             modelBatch.render(t < 5 ? ls[0] : t < 6 ? ls[1] : ls[2], environment);
         }
         for (int i = 0; i < bloods.size; i++) modelBatch.render(bloods.get(i), environment);
@@ -1215,6 +1223,34 @@ public class GtaLikeGame implements ApplicationListener {
             } else if (engineId != -1) {
                 engineSound.stop(engineId);
                 engineId = -1;
+            }
+        }
+
+        // щелчок поворотника — один на каждое переключение мигания
+        boolean blinkOn = (blinkT % 0.8f) < 0.4f;
+        if (driving && currentCar.signal != 0 && blinkOn != prevBlink && clickSound != null) {
+            clickSound.play();
+        }
+        prevBlink = blinkOn;
+
+        // визг тормозов при резком торможении, с паузой между сигналами
+        brakeCd -= dt;
+        if (driving && move < -0.4f && Math.abs(currentCar.speed) > 6
+                && brakeCd <= 0 && brakeSound != null) {
+            brakeSound.play();
+            brakeCd = 1.4f;
+        }
+
+        // сирена: играет, пока активен розыск
+        if (sirenSound != null) {
+            if (wanted > 0) {
+                if (sirenId == -1) {
+                    sirenId = sirenSound.loop();
+                    sirenSound.setVolume(sirenId, 0.6f);
+                }
+            } else if (sirenId != -1) {
+                sirenSound.stop(sirenId);
+                sirenId = -1;
             }
         }
 
@@ -1395,13 +1431,16 @@ public class GtaLikeGame implements ApplicationListener {
     public void dispose() {
         if (citySound != null) citySound.dispose();
         if (engineSound != null) engineSound.dispose();
+        if (sirenSound != null) sirenSound.dispose();
+        if (clickSound != null) clickSound.dispose();
+        if (brakeSound != null) brakeSound.dispose();
         modelBatch.dispose();
         hudBatch.dispose();
         shapes.dispose();
         font.dispose();
         for (Model m : markingModels) m.dispose();
         if (carModels != null) for (Model m : carModels) m.dispose();
-        if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
+        if (humanoidModels != null) for (Model m: humanoidModels) m.dispose();
         policeModel.dispose();
         truckModel.dispose();
         motoModel.dispose();
@@ -1417,4 +1456,5 @@ public class GtaLikeGame implements ApplicationListener {
         if (lensG != null) lensG.dispose();
         if (bloodModel != null) bloodModel.dispose();
     }
+
 }
