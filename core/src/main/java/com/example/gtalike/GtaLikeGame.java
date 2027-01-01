@@ -44,6 +44,8 @@ public class GtaLikeGame implements ApplicationListener {
     public final Array<Car> cars = new Array<>();
     public final Array<Npc> npcs = new Array<>();
     public final Array<Prop> props = new Array<>();
+    public final Array<ModelInstance> bloods = new Array<>();
+    private Model bloodModel;
     public final Array<Vector3> pickups = new Array<>();
     public final Array<ModelInstance> pickupInstances = new Array<>();
     // дома: cx, cz, halfWidth, halfDepth, height
@@ -626,6 +628,7 @@ public class GtaLikeGame implements ApplicationListener {
         poleModel = buildPole();
         lightModel = buildLight();
         signModel = buildSign();
+        bloodModel = box(new Color(0.55f, 0.03f, 0.03f, 1), 1.6f, 0.03f, 1.6f);
 
         // светофоры на перекрёстках — по два на диагональных углах
         for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
@@ -823,6 +826,29 @@ public class GtaLikeGame implements ApplicationListener {
                 }
             }
         }
+       // сбитые пешеходы: падают, при сильном ударе — лежат с пятном крови
+        for (int i = 0; i < npcs.size; i++) {
+            Npc n = npcs.get(i);
+            if (!n.alive || n.down) continue;
+            for (int j = 0; j < cars.size; j++) {
+                Car c = cars.get(j);
+                if (Math.abs(c.speed) < 1.5f) continue;
+                float dx = n.pos.x - c.pos.x, dz = n.pos.z - c.pos.z;
+                float rr = (c.moto ? 0.7f : 1.7f) + 0.35f;
+                if (dx * dx + dz * dz < rr * rr) {
+                    float impact = Math.abs(c.speed);
+                    n.knockDown(dx, dz, impact);
+                    c.speed *= 0.85f;
+                    if (impact > 6f) addBlood(n.pos);
+                    if (c == currentCar && driving) {
+                        hitPedestrian();
+                        say(impact > 6f ? "Он не встанет..." : "Прости!");
+                    }
+                    break;
+                }
+            }
+        }
+
         // на ногах игрок тоже валит знаки, столбы и деревья
         if (!driving && Math.abs(move) > 0.05f) {
             for (int j = 0; j < props.size; j++) {
@@ -833,6 +859,26 @@ public class GtaLikeGame implements ApplicationListener {
                 if (dx * dx + dz * dz < rr * rr) p.knockDown(dx, dz);
             }
         }
+    }
+
+        // на ногах игрок тоже валит знаки, столбы и деревья
+        if (!driving && Math.abs(move) > 0.05f) {
+            for (int j = 0; j < props.size; j++) {
+                Prop p = props.get(j);
+                if (!p.alive) continue;
+                float dx = p.pos.x - player.pos.x, dz = p.pos.z - player.pos.z;
+                float rr = p.r + 0.35f;
+                if (dx * dx + dz * dz < rr * rr) p.knockDown(dx, dz);
+            }
+        }
+    }
+
+    private void addBlood(Vector3 at) {
+        if (bloods.size > 80) bloods.removeIndex(0); // старые пятна исчезают
+        ModelInstance b = new ModelInstance(bloodModel);
+        float s = MathUtils.random(1.2f, 2.2f);
+        b.transform.setTranslation(at.x, 0.05f, at.z).scale(s, 1, s);
+        bloods.add(b);
     }
 
     private void handleInput() {
@@ -1052,6 +1098,7 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
         for (int i = 0; i < props.size; i++) modelBatch.render(props.get(i).instance, environment);
+        for (int i = 0; i < bloods.size; i++) modelBatch.render(bloods.get(i), environment);
         for (int i = 0; i < npcs.size; i++)
             if (npcs.get(i).alive) modelBatch.render(npcs.get(i).instance, environment);
         for (int i = 0; i < pickupInstances.size; i++)
@@ -1228,5 +1275,6 @@ public class GtaLikeGame implements ApplicationListener {
         if (poleModel != null) poleModel.dispose();
         if (lightModel != null) lightModel.dispose();
         if (signModel != null) signModel.dispose();
+        if (bloodModel != null) bloodModel.dispose();
     }
 }
