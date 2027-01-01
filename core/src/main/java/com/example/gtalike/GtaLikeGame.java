@@ -131,6 +131,7 @@ public class GtaLikeGame implements ApplicationListener {
 
     public final Array<Animal> animals = new Array<>();
     private Model dogModel, catModel;
+    private Model dogLegModel, catLegModel;
     public final Array<float[]> policeStations = new Array<>(); // x, z, half
     private float mapPanX, mapPanY;          // сдвиг карты пальцем
     private float mapTouchStartX, mapTouchStartY;
@@ -148,8 +149,12 @@ public class GtaLikeGame implements ApplicationListener {
     private boolean gasHeld, brakeHeld, leftHeld, rightHeld;
 
     private int joyPointer = -1;
-     private int lookPointer = -1;   // палец, который крутит камеру
+    private int lookPointer = -1;   // палец, который крутит камеру
     private float lastLookX;        // прошлый X этого пальца
+    private float lastLookY;        // прошлый Y — наклон камеры
+    private float lookPitch;        // наклон камеры вверх/вниз, радианы
+    private final Vector3 playerPrev = new Vector3(); // где игрок был кадр назад
+    private boolean prevInit;
     private final Vector2 joyCenter = new Vector2();
     private final Vector2 joyVec = new Vector2();
     private boolean exitHeld, eHeld;
@@ -236,6 +241,8 @@ public class GtaLikeGame implements ApplicationListener {
         pickupModel = box(new Color(0.2f, 0.95f, 0.3f, 1), 1f, 1f, 1f);
         dogModel = buildAnimal(new Color(0.75f, 0.6f, 0.4f, 1), 1.0f);
         catModel = buildAnimal(new Color(0.8f, 0.8f, 0.85f, 1), 0.6f);
+        dogLegModel = buildAnimalLeg(1.0f);
+        catLegModel = buildAnimalLeg(0.6f);
         for (int i = 0; i < 18; i++) spawnAnimal(MathUtils.random() < 0.5f);
 
         // мир большой — транспорта и людей много, плюс дежурные патрули
@@ -318,11 +325,11 @@ public class GtaLikeGame implements ApplicationListener {
             float[] f = fountainRects.get(i);
             if (Math.abs(x - f[0]) < f[2] && Math.abs(z - f[1]) < f[2]) return 0.22f;
         }
-        if (parkGrid[ix][iz]) return 0.3f;
-        if (ix % ROAD_STEP == 0 || iz % ROAD_STEP == 0) return 0;
         float lx = x - cellCenter(ix), lz = z - cellCenter(iz);
-        if (Math.abs(lx) < (CELL - 8) / 2f && Math.abs(lz) < (CELL - 8) / 2f) return 0.35f;
-        return 0;
+        boolean inside = Math.abs(lx) < (CELL - 8) / 2f && Math.abs(lz) < (CELL - 8) / 2f;
+        if (parkGrid[ix][iz]) return inside ? 0.3f : 0f; // рампа до газона — земля 0
+        if (ix % ROAD_STEP == 0 || iz % ROAD_STEP == 0) return 0;
+        return inside ? 0.35f : 0f;
     }
 
     private Model box(Color c, float w, float h, float d) {
@@ -1127,8 +1134,15 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     private void spawnAnimal(boolean dog) {
-        Model m = dog ? dogModel : catModel;
-        Animal a = new Animal(new ModelInstance(m), dog ? 2.5f : 3.2f);
+        float s = dog ? 1.0f : 0.6f;
+        Animal a = new Animal(new ModelInstance(dog ? dogModel : catModel), dog ? 2.5f : 3.2f);
+        a.size = s;
+        Model lm = dog ? dogLegModel : catLegModel;
+        a.legs = new ModelInstance[4];
+        int k = 0;
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                a.legs[k++] = new ModelInstance(lm);
         for (int t = 0; t < 40; t++) {
             int gx = MathUtils.random(GRID - 1), gz = MathUtils.random(GRID - 1);
             float px = cellCenter(gx) + MathUtils.random(-10, 10);
@@ -1140,6 +1154,7 @@ public class GtaLikeGame implements ApplicationListener {
         animals.add(a);
     }
 
+    // зверь: тело, голова, хвост — лапы отдельно, чтобы их можно было анимировать
     private Model buildAnimal(Color c, float s) {
         ModelBuilder mb = new ModelBuilder();
         mb.begin();
@@ -1150,12 +1165,13 @@ public class GtaLikeGame implements ApplicationListener {
         Color dark = new Color(0.15f, 0.12f, 0.1f, 1);
         mb.node().translation.set(0, s * 0.7f, -s * 0.75f);
         mb.part("tail", GL20.GL_TRIANGLES, ATTR, mat(dark)).box(s * 0.12f, s * 0.12f, s * 0.4f);
-        for (int sx = -1; sx <= 1; sx += 2)
-            for (int sz = -1; sz <= 1; sz += 2) {
-                mb.node().translation.set(sx * s * 0.3f, s * 0.2f, sz * s * 0.55f);
-                mb.part("leg", GL20.GL_TRIANGLES, ATTR, mat(dark)).box(s * 0.12f, s * 0.4f, s * 0.12f);
-            }
         return mb.end();
+    }
+
+    // лапа — отдельная модель
+    private Model buildAnimalLeg(float s) {
+        return new ModelBuilder().createBox(s * 0.12f, s * 0.4f, s * 0.12f,
+                new Material(ColorAttribute.createDiffuse(new Color(0.15f, 0.12f, 0.1f, 1))), ATTR);
     }
 
     public void hitPedestrian() {
@@ -1342,15 +1358,18 @@ public class GtaLikeGame implements ApplicationListener {
                     move = MathUtils.clamp(joyVec.y / JOY_R, -1, 1);
                 }
             }
-            // НОВОЕ: правая половина — обзор, тянешь пальцем, камера поворачивается
+            // правая половина — обзор: тянешь пальцем, камера поворачивается и наклоняется
             else if (!driving) {
                 if (lookPointer == -1) {
                     lookPointer = i;
                     lastLookX = x;
+                    lastLookY = y;
                 }
                 if (lookPointer == i) {
                     camOrbit -= (x - lastLookX) * 0.006f;
+                    lookPitch = MathUtils.clamp(lookPitch - (y - lastLookY) * 0.004f, -0.35f, 0.7f);
                     lastLookX = x;
+                    lastLookY = y;
                 }
             }
         }
@@ -1365,7 +1384,7 @@ public class GtaLikeGame implements ApplicationListener {
 
         if (!anyCorner) cornerHeld = false;
         eHeld = keyE || anyE;
-        // НОВОЕ: отпустил палец обзора — камера замирает на месте
+        // отпустил палец обзора — камера замирает на месте
         if (lookPointer != -1 && !Gdx.input.isTouched(lookPointer)) lookPointer = -1;
         if (joyPointer != -1 && !Gdx.input.isTouched(joyPointer)) {
             joyPointer = -1;
@@ -1701,6 +1720,20 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
+        // камера мягко встаёт по ходу движения (только вперёд; палец обзора главнее)
+        if (!driving) {
+            if (!prevInit) { playerPrev.set(player.pos); prevInit = true; }
+            float mdx = player.pos.x - playerPrev.x, mdz = player.pos.z - playerPrev.z;
+            if (lookPointer == -1 && move > 0.25f && mdx * mdx + mdz * mdz > 1e-6f) {
+                float m = MathUtils.atan2(mdx, mdz);
+                float d = m - camOrbit;
+                while (d > MathUtils.PI) d -= MathUtils.PI2;
+                while (d < -MathUtils.PI) d += MathUtils.PI2;
+                camOrbit += d * Math.min(1, 2.5f * dt);
+            }
+            playerPrev.set(player.pos);
+        }
+
         if (firstPerson) {
             if (driving) {
                 float h = currentCar.heading;
@@ -1714,11 +1747,11 @@ public class GtaLikeGame implements ApplicationListener {
                 float fx = MathUtils.sin(camOrbit), fz = MathUtils.cos(camOrbit);
                 float eyeY = 1.7f + player.pos.y;
                 cam.position.set(player.pos.x, eyeY, player.pos.z);
-                cam.lookAt(player.pos.x + fx * 10, eyeY, player.pos.z + fz * 10);
+                cam.lookAt(player.pos.x + fx * 10, eyeY + lookPitch * 10f, player.pos.z + fz * 10);
             }
         } else {
             Vector3 target = driving ? currentCar.pos : player.pos;
-            float height = (driving ? 3.6f : 2.4f) + target.y;
+            float height = (driving ? 3.6f : 2.4f) + target.y + lookPitch * 4f;
             float dist = driving ? 7f : 4.5f;
             // за рулём камера держится за спиной, пешком — крутишь её пальцем
             float fx = driving ? MathUtils.sin(currentCar.heading) : MathUtils.sin(camOrbit);
@@ -1728,11 +1761,10 @@ public class GtaLikeGame implements ApplicationListener {
             }
             tmp.set(target.x - fx * dist, height, target.z - fz * dist);
             cam.position.lerp(tmp, Math.min(1, dt * 6));
-            cam.lookAt(target.x, 1.5f + target.y, target.z);
+            cam.lookAt(target.x, 1.5f + target.y + lookPitch * 1.5f, target.z);
         }
         cam.up.set(0, 1, 0);
         cam.update();
-
 
         eVisible = false;
         if (!driving) {
@@ -1829,8 +1861,13 @@ public class GtaLikeGame implements ApplicationListener {
         for (int i = 0; i < bloods.size; i++) modelBatch.render(bloods.get(i), environment);
         for (int i = 0; i < npcs.size; i++)
             if (npcs.get(i).alive) modelBatch.render(npcs.get(i).instance, environment);
-        for (int i = 0; i < animals.size; i++)
-            modelBatch.render(animals.get(i).instance, environment);
+        for (int i = 0; i < animals.size; i++) {
+            Animal a = animals.get(i);
+            modelBatch.render(a.instance, environment);
+            if (a.legs != null)
+                for (int k = 0; k < a.legs.length; k++)
+                    modelBatch.render(a.legs[k], environment);
+        }
         for (int i = 0; i < pickupInstances.size; i++)
             modelBatch.render(pickupInstances.get(i), environment);
         modelBatch.end();
@@ -2071,7 +2108,6 @@ public class GtaLikeGame implements ApplicationListener {
                     eBtn.width, Align.center, false);
             font.setColor(1, 1, 1, 1);
         }
-
         if (driving) {
             // цифры строго в центр круга: круг на высоте 150, шрифт подгоняем под круг
             font.getData().setScale(1.6f);
