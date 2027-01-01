@@ -826,7 +826,7 @@ public class GtaLikeGame implements ApplicationListener {
                 }
             }
         }
-       // сбитые пешеходы: падают, при сильном ударе — лежат с пятном крови
+        // сбитые пешеходы: падают, при сильном ударе — лежат с пятном крови
         for (int i = 0; i < npcs.size; i++) {
             Npc n = npcs.get(i);
             if (!n.alive || n.down) continue;
@@ -848,19 +848,6 @@ public class GtaLikeGame implements ApplicationListener {
                 }
             }
         }
-
-        // на ногах игрок тоже валит знаки, столбы и деревья
-        if (!driving && Math.abs(move) > 0.05f) {
-            for (int j = 0; j < props.size; j++) {
-                Prop p = props.get(j);
-                if (!p.alive) continue;
-                float dx = p.pos.x - player.pos.x, dz = p.pos.z - player.pos.z;
-                float rr = p.r + 0.35f;
-                if (dx * dx + dz * dz < rr * rr) p.knockDown(dx, dz);
-            }
-        }
-    }
-
         // на ногах игрок тоже валит знаки, столбы и деревья
         if (!driving && Math.abs(move) > 0.05f) {
             for (int j = 0; j < props.size; j++) {
