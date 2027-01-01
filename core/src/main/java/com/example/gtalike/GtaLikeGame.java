@@ -241,17 +241,19 @@ public class GtaLikeGame implements ApplicationListener {
 
         mb.node().translation.set(0, 1.84f, -0.02f);
         mb.part("hair", GL20.GL_TRIANGLES, ATTR, mat(hair)).box(0.34f, 0.12f, 0.3f);
-
         for (int s = -1; s <= 1; s += 2) {
-            mb.node().id = s < 0 ? "legL" : "legR";
-            mb.node().translation.set(s * 0.14f, 0.85f, 0);
+            // один узел с именем и позицией — вокруг него будет качаться конечность
+            Node leg = mb.node();
+            leg.id = s < 0 ? "legL" : "legR";
+            leg.translation.set(s * 0.14f, 0.85f, 0);
             MeshPartBuilder lp = mb.part("leg", GL20.GL_TRIANGLES, ATTR, mat(pants));
             lp.setVertexTransform(new Matrix4().translate(0, -0.43f, 0));
             lp.box(0.2f, 0.86f, 0.24f);
             lp.setVertexTransform(new Matrix4());
 
-            mb.node().id = s < 0 ? "armL" : "armR";
-            mb.node().translation.set(s * 0.33f, 1.42f, 0);
+            Node arm = mb.node();
+            arm.id = s < 0 ? "armL" : "armR";
+            arm.translation.set(s * 0.33f, 1.42f, 0);
             MeshPartBuilder ap = mb.part("arm", GL20.GL_TRIANGLES, ATTR, mat(shirt));
             ap.setVertexTransform(new Matrix4().translate(0, -0.32f, 0));
             ap.box(0.14f, 0.64f, 0.18f);
@@ -448,17 +450,15 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     private void buildWorld() {
-        ModelBuilder mb = new ModelBuilder();
-        mb.begin();
         Color[] palette = {
                 new Color(0.75f, 0.72f, 0.65f, 1), new Color(0.55f, 0.58f, 0.62f, 1),
                 new Color(0.45f, 0.50f, 0.55f, 1), new Color(0.70f, 0.55f, 0.45f, 1),
                 new Color(0.35f, 0.40f, 0.45f, 1)};
-        Color asphalt = new Color(0.25f, 0.25f, 0.27f, 1);
-        Color lineYellow = new Color(0.9f, 0.75f, 0.15f, 1);
-        Color lineWhite = new Color(0.85f, 0.85f, 0.85f, 1);
 
-        mb.part("groundP", GL20.GL_TRIANGLES, ATTR, mat(asphalt)).box(WORLD, 1, WORLD);
+        // земля — одна плита асфальта на весь мир, верхняя грань на y=0
+        java.util.ArrayList<float[]> ground = new java.util.ArrayList<>();
+        ground.add(new float[]{0, -0.5f, 0, WORLD, 1, WORLD});
+        buildMarking(ground, mat(new Color(0.25f, 0.25f, 0.27f, 1)));
 
         // зебры у перекрёстков: данные для пешеходов и для отрисовки
         zebras.clear();
@@ -471,8 +471,7 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
-         // разметка и зебры: собираем прямоугольники списком, строим кусками —
-        // один меш не может держать больше 65535 вершин
+        // разметка списком: жёлтая осевая, белые края и полосы зебр
         java.util.ArrayList<float[]> marksY = new java.util.ArrayList<>();
         java.util.ArrayList<float[]> marksW = new java.util.ArrayList<>();
 
@@ -496,7 +495,6 @@ public class GtaLikeGame implements ApplicationListener {
                     marksW.add(new float[]{cx2, 0.035f, rz + s * 12.5f, CELL, 0.05f, 0.3f});
             }
         }
-        // зебры: белые полосы поперёк проезжей части
         for (float[] z : zebras) {
             if (z[2] == 0) {
                 for (float x = z[0] - 10; x <= z[0] + 10.01f; x += 2f)
@@ -507,20 +505,16 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
-        buildMarking(marksY, mat(lineYellow));
-        buildMarking(marksW, mat(lineWhite));
+        buildMarking(marksY, mat(new Color(0.9f, 0.75f, 0.15f, 1)));
+        buildMarking(marksW, mat(new Color(0.85f, 0.85f, 0.85f, 1)));
 
-        // зебры: белые полосы поперёк проезжей части
-        // город: тротуары, газоны и дома — по одному мешу на цвет, а не на дом
-        MeshPartBuilder swB = mb.part("sidewalk", GL20.GL_TRIANGLES, ATTR,
-                mat(new Color(0.62f, 0.62f, 0.6f, 1)));
-        MeshPartBuilder grB = mb.part("grass", GL20.GL_TRIANGLES, ATTR,
-                mat(new Color(0.3f, 0.55f, 0.25f, 1)));
-        MeshPartBuilder ftB = mb.part("fountain", GL20.GL_TRIANGLES, ATTR,
-                mat(new Color(0.25f, 0.55f, 0.9f, 1)));
-        MeshPartBuilder[] bB = new MeshPartBuilder[palette.length];
-        for (int i = 0; i < palette.length; i++)
-            bB[i] = mb.part("bld" + i, GL20.GL_TRIANGLES, ATTR, mat(palette[i]));
+        // город: каждая поверхность и каждый цвет домов — своя модель,
+        // чтобы MeshBuilder не подмешивал всё в один меш
+        java.util.ArrayList<float[]> sidewalks = new java.util.ArrayList<>();
+        java.util.ArrayList<float[]> grass = new java.util.ArrayList<>();
+        java.util.ArrayList<float[]> fountains = new java.util.ArrayList<>();
+        java.util.ArrayList<float[]>[] blds = new java.util.ArrayList[palette.length];
+        for (int i = 0; i < palette.length; i++) blds[i] = new java.util.ArrayList<>();
 
         for (int gx = 0; gx < GRID; gx++) {
             for (int gz = 0; gz < GRID; gz++) {
@@ -530,36 +524,33 @@ public class GtaLikeGame implements ApplicationListener {
 
                 // примерно каждый девятый блок — парк или сквер: газон вместо дома
                 if (MathUtils.random() < 0.11f) {
-                    grB.setVertexTransform(new Matrix4().translate(x, 0.15f, z));
-                    grB.box(CELL - 8, 0.3f, CELL - 8);
+                    grass.add(new float[]{x, 0.15f, z, CELL - 8, 0.3f, CELL - 8});
                     parkGrid[gx][gz] = true;
                     parkRects.add(new float[]{x, z, (CELL - 8) / 2f});
                     // в трети парков — фонтан, получается сквер
                     if (MathUtils.random() < 0.35f) {
-                        ftB.setVertexTransform(new Matrix4().translate(x, 0.75f, z));
-                        ftB.box(4f, 0.9f, 4f);
+                        fountains.add(new float[]{x, 0.75f, z, 4f, 0.9f, 4f});
                         buildingRects.add(new float[]{x, z, 2f, 2f, 1});
                     }
                     continue;
                 }
 
-                swB.setVertexTransform(new Matrix4().translate(x, 0.17f, z));
-                swB.box(CELL - 8, 0.35f, CELL - 8);
+                sidewalks.add(new float[]{x, 0.17f, z, CELL - 8, 0.35f, CELL - 8});
 
                 float bw = MathUtils.random(10, CELL - 12);
                 float bd = MathUtils.random(10, CELL - 12);
                 float bh = MathUtils.random(8, 42);
-                int ci = MathUtils.random(palette.length - 1);
-                bB[ci].setVertexTransform(new Matrix4().translate(x, bh / 2f, z));
-                bB[ci].box(bw, bh, bd);
+                blds[MathUtils.random(palette.length - 1)].add(new float[]{x, bh / 2f, z, bw, bh, bd});
                 buildingRects.add(new float[]{x, z, bw / 2f, bd / 2f, bh});
             }
         }
 
-        worldModel = mb.end();
-        statics.add(new ModelInstance(worldModel));
-        buildWindows();
+        buildMarking(sidewalks, mat(new Color(0.62f, 0.62f, 0.6f, 1)));
+        buildMarking(grass, mat(new Color(0.3f, 0.55f, 0.25f, 1)));
+        buildMarking(fountains, mat(new Color(0.25f, 0.55f, 0.9f, 1)));
+        for (int i = 0; i < palette.length; i++) buildMarking(blds[i], mat(palette[i]));
     }
+
     // строит разметку несколькими моделями: в один меш влезает около 2700 боксов
     private void buildMarking(java.util.ArrayList<float[]> boxes, Material m) {
         int CHUNK = 2000;
@@ -1231,7 +1222,6 @@ public class GtaLikeGame implements ApplicationListener {
         hudBatch.dispose();
         shapes.dispose();
         font.dispose();
-        worldModel.dispose();
         for (Model m : markingModels) m.dispose();
         if (carModels != null) for (Model m : carModels) m.dispose();
         if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
