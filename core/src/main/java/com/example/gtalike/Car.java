@@ -22,6 +22,8 @@ public class Car {
     private boolean turning;
     private float targetHeading;
     private float signalTimer;
+    private float stuckT;                // сколько секунд упирается
+    private float revT;                  // сколько секунд сдаёт назад
     private final Vector3 prev = new Vector3();
 
     public Car(ModelInstance instance, boolean police) {
@@ -65,10 +67,12 @@ public class Car {
         }
     }
 
-    // ближайшая осевая линия дороги — та же формула, что groundY в GtaLikeGame
+    // ближайшая осевая линия дороги: дороги через каждые ROAD_STEP клеток —
+    // старая формула тянула ИИ к центрам всех клеток подряд, и он влетал в дома
     private static float nearestRoad(float v) {
-        float off = (GtaLikeGame.GRID / 2f) * GtaLikeGame.CELL - GtaLikeGame.CELL / 2f;
-        return Math.round((v + off) / GtaLikeGame.CELL) * GtaLikeGame.CELL - off;
+        float step = GtaLikeGame.CELL * GtaLikeGame.ROAD_STEP;
+        float base = GtaLikeGame.cellCenter(0);
+        return base + Math.round((v - base) / step) * step;
     }
 
     // плавное удержание в своей полосе: машина сама подруливает к осевой линии
@@ -86,6 +90,19 @@ public class Car {
 
     // ИИ-движение по дорогам: полосы, перекрёстки с поворотами, поворотники, пешеходы
     public void traffic(float dt, GtaLikeGame g) {
+        // застряли — сдаём назад пару секунд и едем дальше
+        if (revT > 0) {
+            revT -= dt;
+            float bx = pos.x - MathUtils.sin(heading) * 4 * dt;
+            float bz = pos.z - MathUtils.cos(heading) * 4 * dt;
+            if (!g.collides(bx, bz, 1.5f) && g.groundY(bx, bz) < 0.05f) {
+                pos.set(bx, 0, bz);
+            }
+            g.clampToWorld(pos);
+            sync();
+            return;
+        }
+
         float cruise = truck ? 7 : (moto ? 11 : 9);
 
         // точка перед машиной — проверяем, не стоит ли там человек
@@ -155,9 +172,21 @@ public class Car {
         pos.x += MathUtils.sin(heading) * speed * dt;
         pos.z += MathUtils.cos(heading) * speed * dt;
         // тротуары для ИИ закрыты: заехал — откат назад и стоп
+        boolean reverted = false;
         if (g.groundY(pos.x, pos.z) > 0.05f || g.collides(pos.x, pos.z, 1.5f)) {
             pos.set(prev);
             speed *= -0.3f;
+            reverted = true;
+        }
+        // упираемся дольше полутора секунд — сдаем назад и пробуем снова
+        if (reverted) {
+            stuckT += dt;
+            if (stuckT > 1.5f) {
+                revT = 1.2f;
+                stuckT = 0;
+            }
+        } else {
+            stuckT = 0;
         }
         g.clampToWorld(pos);
         sync();
