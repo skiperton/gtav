@@ -148,6 +148,8 @@ public class GtaLikeGame implements ApplicationListener {
     private boolean gasHeld, brakeHeld, leftHeld, rightHeld;
 
     private int joyPointer = -1;
+     private int lookPointer = -1;   // палец, который крутит камеру
+    private float lastLookX;        // прошлый X этого пальца
     private final Vector2 joyCenter = new Vector2();
     private final Vector2 joyVec = new Vector2();
     private boolean exitHeld, eHeld;
@@ -1340,6 +1342,17 @@ public class GtaLikeGame implements ApplicationListener {
                     move = MathUtils.clamp(joyVec.y / JOY_R, -1, 1);
                 }
             }
+            // НОВОЕ: правая половина — обзор, тянешь пальцем, камера поворачивается
+            else if (!driving) {
+                if (lookPointer == -1) {
+                    lookPointer = i;
+                    lastLookX = x;
+                }
+                if (lookPointer == i) {
+                    camOrbit -= (x - lastLookX) * 0.006f;
+                    lastLookX = x;
+                }
+            }
         }
         if (!anyExit) exitHeld = false;
         // кнопки вождения важнее джойстика: применяем их последними
@@ -1352,6 +1365,8 @@ public class GtaLikeGame implements ApplicationListener {
 
         if (!anyCorner) cornerHeld = false;
         eHeld = keyE || anyE;
+        // НОВОЕ: отпустил палец обзора — камера замирает на месте
+        if (lookPointer != -1 && !Gdx.input.isTouched(lookPointer)) lookPointer = -1;
         if (joyPointer != -1 && !Gdx.input.isTouched(joyPointer)) {
             joyPointer = -1;
             joyVec.set(0, 0);
@@ -1687,18 +1702,25 @@ public class GtaLikeGame implements ApplicationListener {
         }
 
         if (firstPerson) {
-            float h = driving ? currentCar.heading : player.heading;
-            Vector3 t = driving ? currentCar.pos : player.pos;
-            float eyeY = (driving ? 1.6f : 1.7f) + t.y;
-            float fx = MathUtils.sin(h), fz = MathUtils.cos(h);
-            cam.position.set(t.x + fx * 0.4f, eyeY, t.z + fz * 0.4f);
-            cam.lookAt(t.x + fx * 10, eyeY, t.z + fz * 10);
+            if (driving) {
+                float h = currentCar.heading;
+                Vector3 t = currentCar.pos;
+                float eyeY = 1.6f + t.y;
+                float fx = MathUtils.sin(h), fz = MathUtils.cos(h);
+                cam.position.set(t.x + fx * 0.4f, eyeY, t.z + fz * 0.4f);
+                cam.lookAt(t.x + fx * 10, eyeY, t.z + fz * 10);
+            } else {
+                // пешком от первого лица: взгляд туда, куда повернул камеру пальцем
+                float fx = MathUtils.sin(camOrbit), fz = MathUtils.cos(camOrbit);
+                float eyeY = 1.7f + player.pos.y;
+                cam.position.set(player.pos.x, eyeY, player.pos.z);
+                cam.lookAt(player.pos.x + fx * 10, eyeY, player.pos.z + fz * 10);
+            }
         } else {
             Vector3 target = driving ? currentCar.pos : player.pos;
             float height = (driving ? 3.6f : 2.4f) + target.y;
             float dist = driving ? 7f : 4.5f;
-            // пешком камера медленно облетает вокруг; за рулём держится за спиной
-            if (!driving) camOrbit += dt * 0.5f;
+            // за рулём камера держится за спиной, пешком — крутишь её пальцем
             float fx = driving ? MathUtils.sin(currentCar.heading) : MathUtils.sin(camOrbit);
             float fz = driving ? MathUtils.cos(currentCar.heading) : MathUtils.cos(camOrbit);
             while (dist > 1.2f && camBlocked(target.x - fx * dist, target.z - fz * dist)) {
@@ -1710,6 +1732,7 @@ public class GtaLikeGame implements ApplicationListener {
         }
         cam.up.set(0, 1, 0);
         cam.update();
+
 
         eVisible = false;
         if (!driving) {
