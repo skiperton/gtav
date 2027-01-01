@@ -46,8 +46,9 @@ public class Car {
     // steer < 0 — влево. Лампы следуют за реальным направлением поворота.
     public void drive(float dt, float steer, float throttle, GtaLikeGame g) {
         jammed = false; // под управлением игрока машина не «в пробке»
-        if (throttle > 0.05f) speed += 14 * throttle * dt;
-        else if (throttle < -0.05f) speed -= 14 * dt;
+        // мото разгоняется вдвое резче
+        if (throttle > 0.05f) speed += (moto ? 28f : 14f) * throttle * dt;
+        else if (throttle < -0.05f) speed -= (moto ? 28f : 14f) * dt;
         else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
         speed = MathUtils.clamp(speed, -8, maxSpeed);
 
@@ -122,8 +123,8 @@ public class Car {
             return;
         }
 
-        // крейсерская скорость: минимум подняли, чтобы трафик не полз по городу
-        float cruise = (truck ? 10f : (moto ? 14f : 12f)) * (0.75f + 0.35f * maxSpeed / 24f);
+        // крейсерская скорость: мото вдвое шустрее, минимум поднят против прежнего
+        float cruise = (truck ? 10f : (moto ? 20f : 12f)) * (0.75f + 0.35f * maxSpeed / 24f);
 
         // сигнал ИИ гаснет после поворота: таймер — потом тишина
         if (signalTimer > 0) signalTimer -= dt;
