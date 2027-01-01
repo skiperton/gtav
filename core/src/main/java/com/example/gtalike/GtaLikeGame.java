@@ -234,7 +234,22 @@ public class GtaLikeGame implements ApplicationListener {
                     + (b[1] - player.pos.z) * (b[1] - player.pos.z);
             if (d2 < bd2) { bd2 = d2; nb = b; }
         }
-        if (nb != null) player.pos.set(nb[0], 0, nb[1] + nb[3] + 2.5f);
+             if (nb != null) {
+            float px = nb[0], pz = nb[1] + nb[3] + 2.5f;
+            // точка может попасть внутрь соседнего дома: ищем свободное место по кругу
+            if (collides(px, pz, 0.6f)) {
+                boolean found = false;
+                for (int rr = 2; rr <= 20 && !found; rr += 2) {
+                    for (int a = 0; a < 16; a++) {
+                        float ang = a * MathUtils.PI2 / 16f;
+                        float cx = nb[0] + MathUtils.cos(ang) * (Math.max(nb[2], nb[3]) + rr);
+                        float cz = nb[1] + MathUtils.sin(ang) * (Math.max(nb[2], nb[3]) + rr);
+                        if (!collides(cx, cz, 0.6f)) { px = cx; pz = cz; found = true; break; }
+                    }
+                }
+            }
+            player.pos.set(px, 0, pz);
+        }
         player.pos.y = groundY(player.pos.x, player.pos.z);
         player.instance.transform.setTranslation(player.pos);
 
@@ -1455,7 +1470,21 @@ public class GtaLikeGame implements ApplicationListener {
         wanted = 0;
         money = Math.max(0, money - 200);
         if (driving) { driving = false; currentCar.occupied = false; currentCar = null; }
-        player.pos.set(spawnX(), 0, spawnX());
+        float bx = spawnX(), bz = spawnX();
+        if (collides(bx, bz, 0.6f)) {
+            boolean found = false;
+            for (int rr = 2; rr <= 20 && !found; rr += 2) {
+                for (int a = 0; a < 16; a++) {
+                    float ang = a * MathUtils.PI2 / 16f;
+                    float cx = bx + MathUtils.cos(ang) * rr;
+                    float cz = bz + MathUtils.sin(ang) * rr;
+                    if (!collides(cx, cz, 0.6f)) { bx = cx; bz = cz; found = true; break; }
+                }
+            }
+        }
+        player.pos.set(bx, 0, bz);
+        player.pos.y = groundY(bx, bz);
+
         for (int i = 0; i < cars.size; i++) cars.get(i).speed = 0;
     }
 
