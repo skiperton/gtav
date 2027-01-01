@@ -9,6 +9,9 @@ public class Npc {
     public final Vector3 pos = new Vector3();
     public boolean alive = true;
 
+    // у каждого прохожего своя скорость ходьбы
+    public float speedMul = 1f;
+
     // данные для качания конечностей (использует GtaLikeGame.animateNpc)
     public float walkPhase;
     public final Vector3 lastPos = new Vector3();
@@ -81,18 +84,27 @@ public class Npc {
             heading = MathUtils.atan2(dx, dz);
             speed = 4.5f;
         } else {
-            speed = 1.2f;
+            speed = 1.2f * speedMul;
             changeTimer -= dt;
             if (changeTimer <= 0) {
                 heading = MathUtils.random(MathUtils.PI2);
                 changeTimer = MathUtils.random(2, 6);
+                // держимся пешеходных зон: тротуары и парки, не дороги
+                for (int t = 0; t < 4; t++) {
+                    float px = pos.x + MathUtils.sin(heading) * 3f;
+                    float pz = pos.z + MathUtils.cos(heading) * 3f;
+                    if (g.groundY(px, pz) > 0.2f) break;
+                    heading = MathUtils.random(MathUtils.PI2);
+                }
             }
         }
 
         float nx = pos.x + MathUtils.sin(heading) * speed * dt;
         float nz = pos.z + MathUtils.cos(heading) * speed * dt;
-        if (g.collides(nx, nz, 0.35f)) {
-            heading += MathUtils.PI / 2; // упёрся — поворачиваем
+        // в панике бегут где угодно (перебегают дороги), в спокойствии — по тротуарам
+        boolean freeRun = fearTimer > 0;
+        if (g.collides(nx, nz, 0.35f) || (!freeRun && g.groundY(nx, nz) < 0.2f)) {
+            heading += MathUtils.PI / 2; // упёрся или сходишь с пешеходной зоны — поворачиваем
         } else {
             pos.set(nx, 0, nz);
         }
