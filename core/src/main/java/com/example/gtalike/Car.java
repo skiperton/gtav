@@ -17,6 +17,8 @@ public class Car {
     public boolean police, occupied;
     public float w = 2.2f, len = 4.6f;   // габариты кузова
     public boolean truck, moto;
+    // свой предел скорости у каждой машины — на дороге разнобой
+    public float maxSpeed = 24f;
 
     // куда едет ИИ: 0 = +Z, 1 = +X, 2 = -Z, 3 = -X
     public int dir;
@@ -33,22 +35,22 @@ public class Car {
         this.police = police;
     }
 
-    // ручное вождение (игрок): тротуары не запрещены — как в GTA, паркуйся где хочешь
+    // ручное вождение (игрок): тротуары не запрещены — как в GTA, паркуйся где хочешь.
+    // Схема управления: steer > 0 — поворот вправо (heading уменьшается),
+    // steer < 0 — влево. Лампы следуют за реальным направлением поворота.
     public void drive(float dt, float steer, float throttle, GtaLikeGame g) {
         if (throttle > 0.05f) speed += 14 * throttle * dt;
         else if (throttle < -0.05f) speed -= 14 * dt;
         else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
-        speed = MathUtils.clamp(speed, -8, police ? 20 : 24);
+        speed = MathUtils.clamp(speed, -8, maxSpeed);
 
-        // поворотник включается, пока руль повёрнут, и держится ещё полсекунды;
-        // руль инвертирован (steer<0 = влево), поэтому лампы читаем через знак
+        // поворотник включается, пока руль повёрнут, и держится ещё полсекунды
         if (Math.abs(steer) > 0.15f) signalTimer = 0.6f;
         if (signalTimer > 0) {
             signalTimer -= dt;
-            signal = steer < 0 ? -1 : 1;  // steer<0 — левый поворотник, steer>0 — правый
+            signal = steer > 0 ? 1 : -1;  // steer>0 — вправо, steer<0 — влево
         } else signal = 0;
 
-        // steer > 0 — поворот влево: heading уменьшается
         heading -= steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
 
         prev.set(pos);
@@ -106,14 +108,14 @@ public class Car {
             return;
         }
 
-        float cruise = truck ? 7 : (moto ? 11 : 9);
+        // крейсерская скорость зависит от maxSpeed конкретной машины
+        float cruise = (truck ? 7f : (moto ? 11f : 9f)) * (0.55f + 0.45f * maxSpeed / 24f);
 
         // сигнал ИИ гаснет после поворота: таймер — потом тишина
         if (signalTimer > 0) signalTimer -= dt;
         else if (!turning) signal = 0;
 
-        // у края мира разворачиваемся: не упираемся в невидимую стену, а плавно
-        // «поворачиваем налево» и уезжаем обратно вдоль соседней дороги
+        // у края мира разворачиваемся: не упираемся в невидимую стену
         float lim = GtaLikeGame.WORLD / 2 - 16;
         boolean edge = (dir == 0 && pos.z > lim) || (dir == 2 && pos.z < -lim)
                 || (dir == 1 && pos.x > lim) || (dir == 3 && pos.x < -lim);
@@ -151,7 +153,8 @@ public class Car {
         if (blocked) speed = Math.max(0, speed - 20 * dt);
         else speed = Math.min(cruise, speed + 10 * dt);
 
-        // у перекрёстка: прямо или поворот (с поворотником); перед ним притормаживаем
+        // у перекрёстка: прямо или поворот (с поворотником); перед ним притормаживаем.
+        // facing +Z: слева экрана +X (dir+1), справа -X (dir+3)
         int cxi = (int) Math.floor((pos.x + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         int czi = (int) Math.floor((pos.z + GtaLikeGame.WORLD / 2) / GtaLikeGame.CELL);
         boolean crossCell = cxi % GtaLikeGame.ROAD_STEP == 0 && czi % GtaLikeGame.ROAD_STEP == 0;
@@ -164,7 +167,7 @@ public class Car {
             if (Math.abs(along) < 2.5f) {
                 float r = MathUtils.random();
                 if (r > 0.7f) {
-                    int left = (dir + 3) % 4, right = (dir + 1) % 4;
+                    int left = (dir + 1) % 4, right = (dir + 3) % 4;
                     int nd = MathUtils.random(0, 1) == 0 ? left : right;
                     signal = nd == left ? -1 : 1;
                     dir = nd;
@@ -214,7 +217,7 @@ public class Car {
         sync();
     }
 
-    // погоня полиции
+    // погоня полиции: доворачиваем ровно настолько, чтобы сократить угол до цели
     public void chase(float dt, GtaLikeGame g) {
         Vector3 t = g.driving ? g.currentCar.pos : g.player.pos;
         float dx = t.x - pos.x, dz = t.z - pos.z;
@@ -223,8 +226,8 @@ public class Car {
         float diff = target - heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        // знак согласован с drive(): steer<0 = влево
-        float steer = MathUtils.clamp(diff * 1.2f, -1, 1);
+        // heading -= steer: чтобы heading догнал target, steer должен быть -diff
+        float steer = MathUtils.clamp(-diff * 1.2f, -1, 1);
         float throttle = dist > 8 ? 1 : (Math.abs(speed) > 6 ? -1 : 0.2f);
         drive(dt, steer, throttle, g);
         if (dist < 3.5f) g.busted();
