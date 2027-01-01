@@ -9,6 +9,8 @@ public class Car {
     // поворотники: 0 — лев. передний, 1 — лев. задний, 2 — прав. передний, 3 — прав. задний
     public ModelInstance[] sigs = new ModelInstance[4];
     public final boolean[] sigOn = new boolean[4];
+    // водитель-ИИ на мотоцикле или самокате
+    public ModelInstance rider;
 
     public final Vector3 pos = new Vector3();
     public float heading, speed;
@@ -42,10 +44,11 @@ public class Car {
         if (Math.abs(steer) > 0.15f) signalTimer = 0.6f;
         if (signalTimer > 0) {
             signalTimer -= dt;
-            signal = steer > 0 ? -1 : 1;  // A (steer>0) — левый, D (steer<0) — правый
+            signal = steer > 0 ? -1 : 1;  // A — влево (заголовок «-1»), D — вправо
         } else signal = 0;
 
-        heading += steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
+        // steer > 0 — поворот влево: heading уменьшается (раньше знак был обратный)
+        heading -= steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
 
         prev.set(pos);
         pos.x += MathUtils.sin(heading) * speed * dt;
@@ -67,8 +70,7 @@ public class Car {
         }
     }
 
-    // ближайшая осевая линия дороги: дороги через каждые ROAD_STEP клеток —
-    // старая формула тянула ИИ к центрам всех клеток подряд, и он влетал в дома
+    // ближайшая осевая линия дороги: дороги через каждые ROAD_STEP клеток
     private static float nearestRoad(float v) {
         float step = GtaLikeGame.CELL * GtaLikeGame.ROAD_STEP;
         float base = GtaLikeGame.cellCenter(0);
@@ -204,9 +206,10 @@ public class Car {
         float dist = (float) Math.sqrt(dx * dx + dz * dz);
         float target = MathUtils.atan2(dx, dz);
         float diff = target - heading;
-        while (diff > MathUtils.PI) diff -= MathUtils.PI2;
-        while (diff < -MathUtils.PI) diff += MathUtils.PI2;
-        float steer = MathUtils.clamp(diff * 1.2f, -1, 1);
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        // знак согласован с drive(): steer>0 = влево
+        float steer = MathUtils.clamp(-diff * 1.2f, -1, 1);
         float throttle = dist > 8 ? 1 : (Math.abs(speed) > 6 ? -1 : 0.2f);
         drive(dt, steer, throttle, g);
         if (dist < 3.5f) g.busted();
@@ -235,7 +238,7 @@ public class Car {
         sigOn[0] = sigOn[1] = signal == -1 && blinkOn;
         sigOn[2] = sigOn[3] = signal == 1 && blinkOn;
         if (signal == 0) sigOn[0] = sigOn[1] = sigOn[2] = sigOn[3] = false;
-        // лампы торчат наружу на 6 см за габарит кузова — иначе их не видно
+        // лампы торчат наружу за габарит кузова — иначе их не видно
         float sx = w / 2 + 0.06f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.95f;
         float fx = MathUtils.sin(heading), fz2 = MathUtils.cos(heading);
         float rx = fz2, rz2 = -fx;
