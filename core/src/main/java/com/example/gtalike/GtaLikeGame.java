@@ -59,7 +59,7 @@ public class GtaLikeGame implements ApplicationListener {
     private ModelBatch modelBatch;
     private Environment environment;
     private PerspectiveCamera cam;
-    private Model worldModel, windowsModel;
+    private Model worldModel;
     private final Array<Model> markingModels = new Array<>();
     private Model[] carModels;
     private Model[] humanoidModels;
@@ -123,7 +123,7 @@ public class GtaLikeGame implements ApplicationListener {
 
         cam = new PerspectiveCamera(60, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         cam.near = 0.5f;
-        cam.far = 800f;
+        cam.far = 400f;
 
         buildWorld();
         placeProps();
@@ -450,8 +450,6 @@ public class GtaLikeGame implements ApplicationListener {
     private void buildWorld() {
         ModelBuilder mb = new ModelBuilder();
         mb.begin();
-        List<String> ids = new ArrayList<>();
-        List<Vector3> positions = new ArrayList<>();
         Color[] palette = {
                 new Color(0.75f, 0.72f, 0.65f, 1), new Color(0.55f, 0.58f, 0.62f, 1),
                 new Color(0.45f, 0.50f, 0.55f, 1), new Color(0.70f, 0.55f, 0.45f, 1),
@@ -460,10 +458,7 @@ public class GtaLikeGame implements ApplicationListener {
         Color lineYellow = new Color(0.9f, 0.75f, 0.15f, 1);
         Color lineWhite = new Color(0.85f, 0.85f, 0.85f, 1);
 
-        mb.node().id = "ground";
         mb.part("groundP", GL20.GL_TRIANGLES, ATTR, mat(asphalt)).box(WORLD, 1, WORLD);
-        ids.add("ground");
-        positions.add(new Vector3(0, -0.5f, 0));
 
         // зебры у перекрёстков: данные для пешеходов и для отрисовки
         zebras.clear();
@@ -516,7 +511,17 @@ public class GtaLikeGame implements ApplicationListener {
         buildMarking(marksW, mat(lineWhite));
 
         // зебры: белые полосы поперёк проезжей части
-        int n = 0;
+        // город: тротуары, газоны и дома — по одному мешу на цвет, а не на дом
+        MeshPartBuilder swB = mb.part("sidewalk", GL20.GL_TRIANGLES, ATTR,
+                mat(new Color(0.62f, 0.62f, 0.6f, 1)));
+        MeshPartBuilder grB = mb.part("grass", GL20.GL_TRIANGLES, ATTR,
+                mat(new Color(0.3f, 0.55f, 0.25f, 1)));
+        MeshPartBuilder ftB = mb.part("fountain", GL20.GL_TRIANGLES, ATTR,
+                mat(new Color(0.25f, 0.55f, 0.9f, 1)));
+        MeshPartBuilder[] bB = new MeshPartBuilder[palette.length];
+        for (int i = 0; i < palette.length; i++)
+            bB[i] = mb.part("bld" + i, GL20.GL_TRIANGLES, ATTR, mat(palette[i]));
+
         for (int gx = 0; gx < GRID; gx++) {
             for (int gz = 0; gz < GRID; gz++) {
                 if (gx % ROAD_STEP == 0 || gz % ROAD_STEP == 0) continue;
@@ -525,55 +530,34 @@ public class GtaLikeGame implements ApplicationListener {
 
                 // примерно каждый девятый блок — парк или сквер: газон вместо дома
                 if (MathUtils.random() < 0.11f) {
-                    mb.node().id = "sw" + n;
-                    mb.part("swP" + n, GL20.GL_TRIANGLES, ATTR,
-                            mat(new Color(0.3f, 0.55f, 0.25f, 1))).box(CELL - 8, 0.3f, CELL - 8);
-                    ids.add("sw" + n);
-                    positions.add(new Vector3(x, 0.15f, z));
+                    grB.setVertexTransform(new Matrix4().translate(x, 0.15f, z));
+                    grB.box(CELL - 8, 0.3f, CELL - 8);
                     parkGrid[gx][gz] = true;
                     parkRects.add(new float[]{x, z, (CELL - 8) / 2f});
-                    n++;
-
                     // в трети парков — фонтан, получается сквер
                     if (MathUtils.random() < 0.35f) {
-                        mb.node().id = "f" + n;
-                        mb.part("fP" + n, GL20.GL_TRIANGLES, ATTR,
-                                mat(new Color(0.25f, 0.55f, 0.9f, 1))).box(4f, 0.9f, 4f);
-                        ids.add("f" + n);
-                        positions.add(new Vector3(x, 0.75f, z));
+                        ftB.setVertexTransform(new Matrix4().translate(x, 0.75f, z));
+                        ftB.box(4f, 0.9f, 4f);
                         buildingRects.add(new float[]{x, z, 2f, 2f, 1});
-                        n++;
                     }
                     continue;
                 }
 
-                mb.node().id = "sw" + n;
-                mb.part("swP" + n, GL20.GL_TRIANGLES, ATTR,
-                        mat(new Color(0.62f, 0.62f, 0.6f, 1))).box(CELL - 8, 0.35f, CELL - 8);
-                ids.add("sw" + n);
-                positions.add(new Vector3(x, 0.17f, z));
+                swB.setVertexTransform(new Matrix4().translate(x, 0.17f, z));
+                swB.box(CELL - 8, 0.35f, CELL - 8);
 
                 float bw = MathUtils.random(10, CELL - 12);
                 float bd = MathUtils.random(10, CELL - 12);
                 float bh = MathUtils.random(8, 42);
-                Color col = palette[MathUtils.random(palette.length - 1)];
-                mb.node().id = "b" + n;
-                mb.part("bP" + n, GL20.GL_TRIANGLES, ATTR, mat(col)).box(bw, bh, bd);
-                ids.add("b" + n);
-                positions.add(new Vector3(x, bh / 2f, z));
-
+                int ci = MathUtils.random(palette.length - 1);
+                bB[ci].setVertexTransform(new Matrix4().translate(x, bh / 2f, z));
+                bB[ci].box(bw, bh, bd);
                 buildingRects.add(new float[]{x, z, bw / 2f, bd / 2f, bh});
-                n++;
             }
         }
 
         worldModel = mb.end();
-        for (int i = 0; i < ids.size(); i++) {
-            ModelInstance inst = new ModelInstance(worldModel, ids.get(i));
-            inst.transform.setTranslation(positions.get(i));
-            statics.add(inst);
-        }
-
+        statics.add(new ModelInstance(worldModel));
         buildWindows();
     }
     // строит разметку несколькими моделями: в один меш влезает около 2700 боксов
@@ -595,12 +579,9 @@ public class GtaLikeGame implements ApplicationListener {
         }
     }
 
-    // окна города — в одну модель, один draw call; плотность снижена, мир стал большим
+      // окна города: собираем списком и строим кусками, как разметку
     private void buildWindows() {
-        ModelBuilder wb = new ModelBuilder();
-        wb.begin();
-        Material winMat = mat(new Color(0.55f, 0.78f, 0.95f, 1));
-        int wi = 0;
+        java.util.ArrayList<float[]> wins = new java.util.ArrayList<>();
         for (int i = 0; i < buildingRects.size; i++) {
             float[] b = buildingRects.get(i);
             if (b[4] <= 2) continue; // фонтаны без окон
@@ -615,19 +596,14 @@ public class GtaLikeGame implements ApplicationListener {
                 for (int j = 0; j < cols; j++) {
                     float ox = (j - (cols - 1) / 2f) * sx;
                     float oz = (j - (cols - 1) / 2f) * sz;
-                    wb.node().translation.set(cx + ox, y, cz + hd + 0.08f);
-                    wb.part("wP" + wi++, GL20.GL_TRIANGLES, ATTR, winMat).box(1.5f, 2.0f, 0.15f);
-                    wb.node().translation.set(cx + ox, y, cz - hd - 0.08f);
-                    wb.part("wP" + wi++, GL20.GL_TRIANGLES, ATTR, winMat).box(1.5f, 2.0f, 0.15f);
-                    wb.node().translation.set(cx + hw + 0.08f, y, cz + oz);
-                    wb.part("wP" + wi++, GL20.GL_TRIANGLES, ATTR, winMat).box(0.15f, 2.0f, 1.5f);
-                    wb.node().translation.set(cx - hw - 0.08f, y, cz + oz);
-                    wb.part("wP" + wi++, GL20.GL_TRIANGLES, ATTR, winMat).box(0.15f, 2.0f, 1.5f);
+                    wins.add(new float[]{cx + ox, y, cz + hd + 0.08f, 1.5f, 2.0f, 0.15f});
+                    wins.add(new float[]{cx + ox, y, cz - hd - 0.08f, 1.5f, 2.0f, 0.15f});
+                    wins.add(new float[]{cx + hw + 0.08f, y, cz + oz, 0.15f, 2.0f, 1.5f});
+                    wins.add(new float[]{cx - hw - 0.08f, y, cz + oz, 0.15f, 2.0f, 1.5f});
                 }
             }
         }
-        windowsModel = wb.end();
-        statics.add(new ModelInstance(windowsModel));
+        buildMarking(wins, mat(new Color(0.55f, 0.78f, 0.95f, 1)));
     }
 
     // расстановка разрушаемых объектов: светофоры, столбы, деревья, знаки
@@ -1256,7 +1232,6 @@ public class GtaLikeGame implements ApplicationListener {
         shapes.dispose();
         font.dispose();
         worldModel.dispose();
-        windowsModel.dispose();
         for (Model m : markingModels) m.dispose();
         if (carModels != null) for (Model m : carModels) m.dispose();
         if (humanoidModels != null) for (Model m : humanoidModels) m.dispose();
