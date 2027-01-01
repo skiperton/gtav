@@ -9,6 +9,10 @@ public class Npc {
     public final Vector3 pos = new Vector3();
     public boolean alive = true;
 
+    // данные для качания конечностей (использует GtaLikeGame.animateNpc)
+    public float walkPhase;
+    public final Vector3 lastPos = new Vector3();
+
     // сбитие: лежит, потом встаёт (если удар несильный) и убегает
     public boolean down;
     private boolean dead;              // сбит насмерть — лежит и не встаёт
