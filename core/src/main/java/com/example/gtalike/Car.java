@@ -42,7 +42,7 @@ public class Car {
         if (Math.abs(steer) > 0.15f) signalTimer = 0.6f;
         if (signalTimer > 0) {
             signalTimer -= dt;
-            signal = steer < 0 ? -1 : 1;
+            signal = steer > 0 ? -1 : 1;  // A (steer>0) — левый, D (steer<0) — правый
         } else signal = 0;
 
         heading += steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
@@ -105,6 +105,10 @@ public class Car {
 
         float cruise = truck ? 7 : (moto ? 11 : 9);
 
+        // сигнал ИИ гаснет после поворота: таймер — потом тишина
+        if (signalTimer > 0) signalTimer -= dt;
+        else if (!turning) signal = 0;
+
         // точка перед машиной — проверяем, не стоит ли там человек
         float look = len / 2 + 3.5f;
         float fx = pos.x + MathUtils.sin(heading) * look;
@@ -144,8 +148,9 @@ public class Car {
                 float r = MathUtils.random();
                 if (r > 0.7f) {
                     int left = (dir + 3) % 4, right = (dir + 1) % 4;
-                    dir = MathUtils.random(0, 1) == 0 ? left : right;
-                    signal = dir == left ? -1 : 1;
+                    int nd = MathUtils.random(0, 1) == 0 ? left : right;
+                    signal = nd == left ? -1 : 1;
+                    dir = nd;
                     targetHeading = angleFor(dir);
                     turning = true;
                     speed = Math.min(speed, 5);
@@ -229,10 +234,9 @@ public class Car {
     public void syncSignals(boolean blinkOn) {
         sigOn[0] = sigOn[1] = signal == -1 && blinkOn;
         sigOn[2] = sigOn[3] = signal == 1 && blinkOn;
-        if (!blinkOn && signal == 0) {
-            sigOn[0] = sigOn[1] = sigOn[2] = sigOn[3] = false;
-        }
-        float sx = w / 2 - 0.15f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.8f;
+        if (signal == 0) sigOn[0] = sigOn[1] = sigOn[2] = sigOn[3] = false;
+        // лампы торчат наружу на 6 см за габарит кузова — иначе их не видно
+        float sx = w / 2 + 0.06f, fz = len / 2 - 0.1f, rz = -len / 2 + 0.1f, y = 0.95f;
         float fx = MathUtils.sin(heading), fz2 = MathUtils.cos(heading);
         float rx = fz2, rz2 = -fx;
         if (sigs[0] != null) {
