@@ -912,14 +912,15 @@ public class GtaLikeGame implements ApplicationListener {
             }
         }
 
-        for (int i = 0; i < parkRects.size; i++) {
+             for (int i = 0; i < parkRects.size; i++) {
             float[] p = parkRects.get(i);
             int cnt = 3 + MathUtils.random(3);
             for (int k = 0; k < cnt; k++) {
-                float half = p[2] - 3f;
+                float half = p[2] - 4.5f;
                 float tx = p[0] + MathUtils.random(-half, half);
                 float tz = p[1] + MathUtils.random(-half, half);
                 if (Math.abs(tx - p[0]) < 3.5f && Math.abs(tz - p[1]) < 3.5f) continue;
+                if (groundY(tx, tz) < 0.25f) continue; // не ставим на дорогу
                 props.add(new Prop(new ModelInstance(treeModel), Prop.TREE, tx, tz, 0.9f));
             }
         }
@@ -964,9 +965,9 @@ public class GtaLikeGame implements ApplicationListener {
         return new Vector3(0, 0, 0);
     }
 
-    // столкновение с домами: точка + радиус против прямоугольников домов
+    // столкновение с домами; граница мира отодвинута, чтобы заезжать на пляж
     public boolean collides(float x, float z, float r) {
-        if (Math.abs(x) > WORLD / 2 - 2 || Math.abs(z) > WORLD / 2 - 2) return true;
+        if (Math.abs(x) > WORLD / 2 + 70 || Math.abs(z) > WORLD / 2 + 70) return true;
         for (int i = 0; i < buildingRects.size; i++) {
             float[] b = buildingRects.get(i);
             if (Math.abs(x - b[0]) < b[2] + r && Math.abs(z - b[1]) < b[3] + r) return true;
@@ -984,7 +985,7 @@ public class GtaLikeGame implements ApplicationListener {
     }
 
     public void clampToWorld(Vector3 p) {
-        float half = WORLD / 2 - 6;
+        float half = WORLD / 2 + 70; // до пляжа можно доехать, до моря — нет
         p.x = MathUtils.clamp(p.x, -half, half);
         p.z = MathUtils.clamp(p.z, -half, half);
     }
@@ -1138,8 +1139,11 @@ public class GtaLikeGame implements ApplicationListener {
                 float rr = p.r + cr;
                 if (dx * dx + dz * dz < rr * rr) {
                     float impact = Math.abs(c.speed);
-                    p.knockDown(dx, dz);
+                       p.knockDown(dx, dz);
                     if (p.type == Prop.LIGHT && j < lightCount) lensOn[j] = false;
+                    // сбитое дерево, уехавшее на дорогу, убираем совсем
+                    if (p.type == Prop.TREE && groundY(p.pos.x, p.pos.z) < 0.25f) p.alive = false;
+
                     c.speed *= impact > 8f ? 0.15f : 0.5f;
                     c.pos.x -= dx / Math.max(rr, 0.01f) * 0.3f;
                     c.pos.z -= dz / Math.max(rr, 0.01f) * 0.3f;
@@ -1948,11 +1952,14 @@ public class GtaLikeGame implements ApplicationListener {
 
         hudBatch.begin();
 
-        // текст кошелька: одинаковые поля 30 слева и по вертикали
+        // текст кошелька: точно по центру прямоугольника
         font.getData().setScale(2.2f);
         font.setColor(0.15f, 0.85f, 0.35f, 1);
-        font.draw(hudBatch, "$ " + money, 50,
-                walletTop - (moneyH - mg.height) / 2f - mg.height * 0.75f);
+        float rectCx = 20 + moneyW / 2f;
+        float rectCy = walletTop - moneyH / 2f;
+        font.draw(hudBatch, "$ " + money,
+                rectCx - mg.width / 2f,
+                rectCy + (font.getDescent() - font.getCapHeight()) / 2f);
         font.setColor(1, 1, 1, 1);
 
         if (eVisible && !driving) {
