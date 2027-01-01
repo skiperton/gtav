@@ -682,13 +682,14 @@ public class GtaLikeGame implements ApplicationListener {
         lensY = box(new Color(0.95f, 0.8f, 0.1f, 1), 0.3f, 0.3f, 0.08f);
         lensG = box(new Color(0.15f, 0.85f, 0.2f, 1), 0.3f, 0.3f, 0.08f);
 
-        // светофоры на перекрёстках — по два на диагональных углах
+       // светофоры на перекрёстках — по два на диагональных углах
         for (int gx = 0; gx < GRID; gx += ROAD_STEP) {
             for (int gz = 0; gz < GRID; gz += ROAD_STEP) {
                 float cx = cellCenter(gx), cz = cellCenter(gz);
                 for (int s = -1; s <= 1; s += 2) {
                     float lx = cx + s * 12f, lz = cz + s * 12f;
                     props.add(new Prop(new ModelInstance(lightModel), Prop.LIGHT, lx, lz, 0.45f));
+                    ModelInstance lr = new ModelInstance(lensR);
                     ModelInstance ly = new ModelInstance(lensY);
                     ModelInstance lg = new ModelInstance(lensG);
                     lr.transform.setTranslation(lx, 5.35f, lz + 0.25f);
