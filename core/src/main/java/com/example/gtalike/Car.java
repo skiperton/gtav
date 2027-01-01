@@ -40,14 +40,15 @@ public class Car {
         else speed -= Math.signum(speed) * Math.min(Math.abs(speed), 8 * dt);
         speed = MathUtils.clamp(speed, -8, police ? 20 : 24);
 
-        // поворотник включается, пока руль повёрнут, и держится ещё полсекунды
+        // поворотник включается, пока руль повёрнут, и держится ещё полсекунды;
+        // руль инвертирован (steer<0 = влево), поэтому лампы читаем через знак
         if (Math.abs(steer) > 0.15f) signalTimer = 0.6f;
         if (signalTimer > 0) {
             signalTimer -= dt;
-            signal = steer > 0 ? -1 : 1;  // A — влево (заголовок «-1»), D — вправо
+            signal = steer < 0 ? -1 : 1;  // steer<0 — левый поворотник, steer>0 — правый
         } else signal = 0;
 
-        // steer > 0 — поворот влево: heading уменьшается (раньше знак был обратный)
+        // steer > 0 — поворот влево: heading уменьшается
         heading -= steer * 1.7f * dt * MathUtils.clamp(speed / 10f, -1f, 1f);
 
         prev.set(pos);
@@ -110,6 +111,20 @@ public class Car {
         // сигнал ИИ гаснет после поворота: таймер — потом тишина
         if (signalTimer > 0) signalTimer -= dt;
         else if (!turning) signal = 0;
+
+        // у края мира разворачиваемся: не упираемся в невидимую стену, а плавно
+        // «поворачиваем налево» и уезжаем обратно вдоль соседней дороги
+        float lim = GtaLikeGame.WORLD / 2 - 16;
+        boolean edge = (dir == 0 && pos.z > lim) || (dir == 2 && pos.z < -lim)
+                || (dir == 1 && pos.x > lim) || (dir == 3 && pos.x < -lim);
+        if (edge && !turning) {
+            dir = (dir + 2) % 4;
+            targetHeading = angleFor(dir);
+            signal = -1;
+            signalTimer = 1.2f;
+            turning = true;
+            speed = Math.min(speed, 5);
+        }
 
         // точка перед машиной — проверяем, не стоит ли там человек
         float look = len / 2 + 3.5f;
@@ -208,8 +223,8 @@ public class Car {
         float diff = target - heading;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        // знак согласован с drive(): steer>0 = влево
-        float steer = MathUtils.clamp(-diff * 1.2f, -1, 1);
+        // знак согласован с drive(): steer<0 = влево
+        float steer = MathUtils.clamp(diff * 1.2f, -1, 1);
         float throttle = dist > 8 ? 1 : (Math.abs(speed) > 6 ? -1 : 0.2f);
         drive(dt, steer, throttle, g);
         if (dist < 3.5f) g.busted();
